@@ -87,7 +87,7 @@ export function applyTools(ctx: Context, service: Seedream, defaults: Defaults):
   }))
   ctx.tools.register(defineTool({
     name: 'seedream_decompose',
-    description: 'Split a canvas image into editable layers. Get the current quote with seedream_layer_quote and pass the confirmed maximum reservation as quoted_credits. Never retry paid submissions automatically.',
+    description: 'Split a canvas image into editable layers. Get the current quote with seedream_layer_quote and pass the confirmed maximum reservation as quoted_credits. If submission acknowledgement times out, the same task id is polled automatically; the paid submission is never sent twice.',
     parameters: {
       image: { type: 'string', required: true, description: 'Exactly one image reference from this Session, item:<id>. Use seedream_canvas to find it.' },
       prompt: { type: 'string', description: 'Optional instructions for which objects or text to separate.' },

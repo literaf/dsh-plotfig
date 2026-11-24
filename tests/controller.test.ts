@@ -48,6 +48,57 @@ describe('canvas model', () => {
     pending = []; finish({ ok: true, value: { canvas: canvas(2, ['a']), created: ['a'] } }); await mine; await model.refresh()
     expect(model.getSnapshot().pending).toEqual([]); expect(model.getSnapshot().canvas?.items).toHaveLength(1)
   })
+  it('shows layer recovery progress and clears it after the result is imported', async () => {
+    const id = '11111111-1111-4111-8111-111111111111', sourceId = 'aaaaaaaaaaaa'
+    const failed: Canvas = { ...canvas(1, [sourceId]), layerTasks: [{ id, sourceId, startedAt: '2026-11-25T00:00:00.000Z', fingerprint: 'fingerprint', error: 'The operation was aborted due to timeout' }] }
+    let phase: 'failed' | 'running' | 'done' = 'failed'
+    const calls: string[] = []
+    const fetcher = vi.fn(async (path: string) => {
+      calls.push(path)
+      if (!path.includes('/canvas')) return { ok: true, value: catalog }
+      if (path.includes('resumeLayer=')) {
+        phase = 'running'
+        return { ok: true, value: { ...failed, pending: [{ key: id, prompt: '取回分层结果', size: 'auto', parentId: sourceId, startedAt: failed.layerTasks![0]!.startedAt }] } }
+      }
+      if (phase === 'done') return { ok: true, value: { ...failed, revision: 2, layerTasks: [], pending: [] } }
+      return { ok: true, value: { ...failed, pending: [] } }
+    }) as unknown as Fetcher
+    const model = new Controller(() => port, fetcher).canvas('s')
+    await model.refresh()
+    await model.refresh(id)
+    expect(model.getSnapshot().pending).toEqual([expect.objectContaining({ key: id, prompt: '取回分层结果' })])
+    expect(model.getSnapshot().message).toContain('正在取回')
+    expect(calls.some(path => path.includes(`resumeLayer=${id}`))).toBe(true)
+    phase = 'done'
+    await model.refresh()
+    expect(model.getSnapshot().pending).toEqual([])
+    expect(model.getSnapshot().canvas?.layerTasks).toEqual([])
+    expect(model.getSnapshot().message).toContain('已取回')
+  })
+  it('queues a layer recovery click behind an in-flight canvas poll', async () => {
+    const id = '22222222-2222-4222-8222-222222222222', sourceId = 'aaaaaaaaaaaa'
+    const failed: Canvas = { ...canvas(1, [sourceId]), layerTasks: [{ id, sourceId, startedAt: '2026-11-25T00:00:00.000Z', fingerprint: 'fingerprint', error: 'timeout' }] }
+    let release!: (value: unknown) => void
+    let blockNext = false
+    const calls: string[] = []
+    const fetcher = vi.fn(async (path: string) => {
+      calls.push(path)
+      if (!path.includes('/canvas')) return { ok: true, value: catalog }
+      if (blockNext) { blockNext = false; return new Promise(resolve => { release = resolve }) }
+      return { ok: true, value: { ...failed, pending: path.includes('resumeLayer=') ? [{ key: id, prompt: '取回分层结果', size: 'auto', parentId: sourceId, startedAt: failed.layerTasks![0]!.startedAt }] : [] } }
+    }) as unknown as Fetcher
+    const model = new Controller(() => port, fetcher).canvas('s')
+    await model.refresh()
+    blockNext = true
+    const poll = model.refresh()
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))
+    await model.refresh(id)
+    expect(model.getSnapshot().pending).toEqual([expect.objectContaining({ key: id })])
+    release({ ok: true, value: { ...failed, pending: [] } })
+    await poll
+    await vi.waitFor(() => expect(calls.some(path => path.includes(`resumeLayer=${id}`))).toBe(true))
+    await vi.waitFor(() => expect(model.getSnapshot().pending).toEqual([expect.objectContaining({ key: id })]))
+  })
   it('applies layout optimistically and keeps it over a stale poll', async () => {
     let finish!: (v: unknown) => void
     const fetcher = vi.fn(async (_path: string, _signal: AbortSignal, _body?: unknown, method?: string) => method === 'PATCH' ? new Promise(r => { finish = r }) : { ok: true, value: canvas(1, ['a']) }) as unknown as Fetcher

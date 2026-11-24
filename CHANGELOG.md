@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.2 — 2026-11-25
+
+- Recover layer-split submissions automatically when the acknowledgement times out, the connection drops or the upstream returns a server error. PlotFig polls the original task ID without resubmitting the billable request.
+- Show immediate progress while a layer result is being retrieved, queue recovery behind an in-flight canvas poll, and keep the manual recovery action only for tasks that remain stopped.
+- Give the layer submission acknowledgement a 90-second client window to leave network margin around the gateway's 75-second request window.
+
 ## 0.6.1 — 2026-11-24
 
 - Show native conversation image references as thumbnail cards with the image name and a remove action. References survive drafts, undo and reload, and remain tied to the same Session when editing or quoting an image from the right canvas.

@@ -9,6 +9,10 @@ import { DRAWING_MODELS } from './shared/models.js'
 import type { DrawingModel, DrawingRatio } from './shared/models.js'
 
 const origin = 'https://ai4scholar.net'
+// The layer gateway itself allows 75 s for submission. Keep a small network
+// margin so the client does not abort at the same moment as the gateway's
+// response, while the persisted task remains recoverable by polling.
+const LAYER_SUBMIT_TIMEOUT_MS = 90000
 const layersPath = '/api/proxy/nano/layers'
 interface ClientOptions {
   apiKey(): Promise<string | undefined>
@@ -162,7 +166,7 @@ export class AI4ScholarClient {
   }
 
   async submitLayers(id: string, input: { image: string; prompt: string; size: string; watermark: boolean; maxImages: number; quotedCredits: number }) {
-    const data = await this.request(layersPath, AbortSignal.timeout(75000), { requestId: id, ...input })
+    const data = await this.request(layersPath, AbortSignal.timeout(LAYER_SUBMIT_TIMEOUT_MS), { requestId: id, ...input })
     if (data.taskId !== id) throw new Error(`分层提交未获确认，任务编号 ${id}。`)
   }
 

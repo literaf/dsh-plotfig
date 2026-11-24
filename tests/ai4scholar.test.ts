@@ -150,7 +150,7 @@ describe('AI4Scholar drawing contract', () => {
     expect(fetch.mock.calls.map(([, init]) => init?.method)).toEqual(['GET'])
   })
 
-  it('recovers an unconfirmed paid submission after restart and imports thirteen layers once', async () => {
+  it('automatically recovers an unconfirmed paid submission and imports thirteen layers once', async () => {
     const id = '14354ec4-f815-4070-841d-8d21f0973a5a', bytes = png(512,512)
     const store = new CanvasStore(root), meta = {title:'source',prompt:'diagram',refs:[],externalRefs:0,size:'512x512'}
     const original = (await store.add('board-test',[{bytes,width:512,height:512}],meta)).items[0]!
@@ -159,7 +159,7 @@ describe('AI4Scholar drawing contract', () => {
       id:String(i),url:'https://storage.test/'+i,name:'Layer '+i,zIndex:i,x:10,y:20,width:120,height:80,
       ...(i>5 ? {ocr:{width:120,height:80,lines:[{x:5,y:6,width:70,height:20,fontSize:15,runs}]}} : {}),
     })),warnings:[]}
-    let posts = 0
+    let posts = 0, expectedTaskId = id
     const api = client(async (url,init) => {
       const target = new URL(String(url))
       if (target.hostname === 'storage.test') return new Response(bytes)
@@ -170,16 +170,11 @@ describe('AI4Scholar drawing contract', () => {
         expect(body.image).toMatch(/^data:image\/png;base64,/)
         throw new TypeError('connection lost after commit')
       }
-      expect(target.searchParams.get('taskId')).toBe(id)
-      return json({taskId:id,status:'completed',result:manifest,creditCost:41,billing:{reservedCredits:182,chargedCredits:41,refundedCredits:141,standardOutputs:13,largeOutputs:0}})
+      expect(target.searchParams.get('taskId')).toBe(expectedTaskId)
+      return json({taskId:expectedTaskId,status:'completed',result:manifest,creditCost:41,billing:{reservedCredits:182,chargedCredits:41,refundedCredits:141,standardOutputs:13,largeOutputs:0}})
     })
     const input={image:'item:'+original.id,requestId:id,quotedCredits:182,size:'1.5K',watermark:true,prompt:'split',maxImages:30}
-    await expect(new Seedream(api,store).decompose('board-test',input,new AbortController().signal)).rejects.toThrow('connection lost')
-    const reopenedStore = new CanvasStore(root), service = new Seedream(api,reopenedStore)
-    const saved=await reopenedStore.get('board-test')
-    expect(saved.layerTasks?.[0]?.id).toBe(id)
-    service.resumeLayerTasks(saved,id)
-    await vi.waitFor(async () => expect((await reopenedStore.get('board-test')).compositions).toHaveLength(1))
+    const service = new Seedream(api,store)
     const recovered=await service.decompose('board-test',input,new AbortController().signal)
     expect(recovered.canvas.layerTasks).toEqual([])
     expect(recovered.composition.layerTask?.billing).toEqual({reservedCredits:182,chargedCredits:41,refundedCredits:141,standardOutputs:13,largeOutputs:0})
@@ -188,6 +183,13 @@ describe('AI4Scholar drawing contract', () => {
     expect(ocr).toHaveLength(7)
     expect(ocr[0]?.lines[0]).toMatchObject({x:5,y:6,runs})
     await expect(service.decompose('board-test',{...input,size:'2K'},new AbortController().signal)).rejects.toThrow('其他参数')
+    const restartId = '25354ec4-f815-4070-841d-8d21f0973a5a'
+    expectedTaskId = restartId
+    const reopenedStore = new CanvasStore(root)
+    await reopenedStore.setLayerTask('board-test', { id: restartId, sourceId: original.id, startedAt: new Date().toISOString(), fingerprint: 'restart' })
+    const saved=await reopenedStore.get('board-test')
+    new Seedream(api,reopenedStore).resumeLayerTasks(saved,restartId)
+    await vi.waitFor(async () => expect((await reopenedStore.get('board-test')).compositions).toHaveLength(2))
     expect(posts).toBe(1)
   })
 })

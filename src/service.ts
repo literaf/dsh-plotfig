@@ -158,6 +158,10 @@ export class Seedream {
       } catch (error) {
         const rejected = error instanceof AI4ScholarError && (error.status < 500 || error.code === 'LAYER_PACKAGE_UNAVAILABLE')
         await this.store.setLayerTask(sessionId, { ...job, error: error instanceof Error ? error.message : '分层提交未确认' }, rejected)
+        // A timeout, connection loss, or upstream 5xx does not prove that the
+        // paid task was rejected. Keep the same request id and poll it here;
+        // never submit the billable request a second time.
+        if (!rejected) return await this.importTask(sessionId, job)
         throw error
       }
       return await this.importTask(sessionId, job)

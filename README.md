@@ -40,14 +40,14 @@ The layer service places transparent inputs on white paper for decomposition. Or
 Open DeepSeek Harness Desktop once to initialize the profile, then fully quit it. Install PlotFig from npm with this command.
 
 ```bash
-dsh plugin --profile desktop add dsh-plotfig@0.6.1
+dsh plugin --profile desktop add dsh-plotfig@0.6.2
 ```
 
 Reopen Desktop, go to **Plugins → Installed plugins**, and enable **dsh-plotfig**. Open **PlotFig** from the sidebar.
 
 Choose **检查更新** in the top-right corner of the PlotFig gallery to compare your installed version with the latest stable npm release. For an npm installation on a supported Harness host, choose **更新到 v…** to update in the dialog. It tells you if the host needs a restart. Older hosts offer a path to the plugin manager.
 
-In PlotFig 0.3.0 through 0.6.0, choose **检查更新 → 更新到 v0.6.1**. With 0.2.1 or earlier, open **精选科研插件** and choose **更新到 v0.6.1** on the PlotFig card.
+In PlotFig 0.3.0 through 0.6.1, choose **检查更新 → 更新到 v0.6.2**. With 0.2.1 or earlier, open **精选科研插件** and choose **更新到 v0.6.2** on the PlotFig card.
 
 PlotFig uses an AI4Scholar API key for generation, editing, and layer splitting. If dsh-ai4scholar already has a key under `AI4SCHOLAR_API_KEY`, PlotFig uses it automatically. To create one, select **获取密钥** in PlotFig settings, sign in, and open the Open Platform. Paste the key into the field and save it. **测试连接** checks your balance and Seedream availability for free. [Visit the AI4Scholar homepage](https://ai4scholar.net/en?src=dsh_plotfig).
 

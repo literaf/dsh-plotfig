@@ -455,10 +455,13 @@ export function CanvasView({ model, active = true, conversation, defaultSize, in
   const empty = !items.length && !compositions.length && !state.pending.length && !state.loading
   if (opened) return <LayerEditor key={opened.id} model={model} initial={opened} initialSelectedId={editorFocus} conversation={conversation} onOpenCopy={setEditorId} onClose={() => { setEditorId(undefined); setEditorFocus(undefined); setSelected(opened.id) }}/>
   return <div className="sd-canvas-shell">
-    {state.canvas?.layerTasks?.filter(task => task.error).map(task => <div key={task.id} className="sd-alert" role="status">
-      {task.error} <button className="sd-button" disabled={state.pending.some(p => p.key === task.id)} onClick={() => { void model.refresh(task.id) }}>取回分层结果</button>
+    {state.canvas?.layerTasks?.filter(task => task.error).map(task => {
+      const recovering = state.pending.some(p => p.key === task.id)
+      return <div key={task.id} className="sd-alert" role="status">
+      <span>{recovering ? '正在取回分层结果，请稍候。' : task.error}</span> <button className="sd-button" disabled={recovering} onClick={() => { setOperationError(''); void model.refresh(task.id) }}>取回分层结果</button>
       <button className="sd-button" disabled={state.pending.some(p => p.key === task.id)} onClick={() => { void model.dismissLayerTask(task.id) }}>移除取回记录</button>
-    </div>)}
+    </div>
+    })}
     <div className="sd-canvas-bar" ref={viewControls}>
       <div className="sd-research-actions">
         <button type="button" className="sd-button" disabled={operationBusy} onClick={() => setToolMenu(true)} aria-haspopup="dialog">科研工具</button>

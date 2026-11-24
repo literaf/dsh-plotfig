@@ -18,13 +18,14 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 const source: CanvasItem = { id: 'aaaaaaaaaaaa', title: '参考图', prompt: '本地导入图片', width: 1024, height: 1024, x: 0, y: 0, refs: [], externalRefs: 0, size: '2K', createdAt: new Date().toISOString(), imported: true }
 const events = () => ({ reference: vi.fn(), edit: vi.fn(), prompt: vi.fn(async (_text: string) => 'filled' as const), focus: vi.fn(async () => 'filled' as const) })
-function harness(sessionId = 'board-ui', items: CanvasItem[] = [source]) {
-  let canvas: Canvas = { sessionId, revision: 0, createdAt: 'now', updatedAt: 'now', items }
+function harness(sessionId = 'board-ui', items: CanvasItem[] = [source], layerTasks?: Canvas['layerTasks']) {
+  let canvas: Canvas = { sessionId, revision: 0, createdAt: 'now', updatedAt: 'now', items, ...(layerTasks ? { layerTasks } : {}) }
   const fetcher = vi.fn(async (path: string, _signal: AbortSignal, data?: unknown) => {
     const body = data as Pick<Canvas, 'generationStyle' | 'generationModel'> | undefined
     if (path.includes('/layer-quote?')) return { ok: true, value: { enabled: true, maxImages: 30, supportedMaxImages: 100, creditCost: 182, pricing: { mode: 'per_output_v1', inputCredits: 2, standardCredits: 3, largeCredits: 6, standardMaxPixels: 2610000 } } }
     if (body?.generationStyle || body?.generationModel) canvas = { ...canvas, revision: canvas.revision + 1, ...body }
     if (path.includes('/import-image')) { canvas = { ...canvas, revision: canvas.revision + 1, items: [source] }; return { ok: true, value: { canvas, item: source } } }
+    if (path.includes('resumeLayer=') && canvas.layerTasks?.length) return { ok: true, value: { ...canvas, pending: canvas.layerTasks.map(task => ({ key: task.id, prompt: '取回分层结果', size: 'auto', parentId: task.sourceId, startedAt: task.startedAt })) } }
     return { ok: true, value: canvas }
   }) as unknown as Fetcher
   const controller = new Controller(() => { throw new Error('No credentials expected') }, fetcher), model = controller.canvas(sessionId)
@@ -37,6 +38,18 @@ function harness(sessionId = 'board-ui', items: CanvasItem[] = [source]) {
 }
 
 describe('scientific workflow entry points', () => {
+  it('shows visible progress when retrieving a timed-out layer task', async () => {
+    const id = '33333333-3333-4333-8333-333333333333'
+    const h = harness('board-ui', [source], [{ id, sourceId: source.id, startedAt: '2026-11-25T00:00:00.000Z', fingerprint: 'fingerprint', error: 'The operation was aborted due to timeout' }])
+    try {
+      await act(async () => { await h.model.refresh(); h.root.render(<CanvasView model={h.model}/>) })
+      const retrieve = h.button('取回分层结果')
+      await act(async () => retrieve.click())
+      expect(h.node.querySelector('[role=status]')?.textContent).toContain('正在取回分层结果')
+      expect(retrieve.disabled).toBe(true)
+      expect(h.billable()).toHaveLength(0)
+    } finally { await h.cleanup() }
+  })
   it.each(['board-ui', 'session-ui'])('keeps keyboard focus in the illustration input after the tools menu closes: %s', async sessionId => {
     const h = harness(sessionId)
     const nativeInput = document.createElement('textarea')

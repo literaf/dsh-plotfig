@@ -78,6 +78,8 @@ export class CanvasModel extends Emitter<CanvasState> {
   private holders = 0
   private timer: ReturnType<typeof setInterval> | undefined
   private reading: AbortController | undefined
+  private queuedResume: string | undefined
+  private recovering = new Set<string>()
   private generating = new Map<string, AbortController>()
   private writes = 0
   private serial = 0
@@ -101,9 +103,38 @@ export class CanvasModel extends Emitter<CanvasState> {
     const mine = this.local.map(p => p.prompt), remote = this.remote.filter(p => { const i = mine.indexOf(p.prompt); if (i < 0) return true; mine.splice(i, 1); return false })
     this.set({ pending: [...this.local, ...remote.map(p => ({ key: p.key, prompt: p.prompt, size: p.size, parentId: p.parentId, replaces: p.replaces, startedAt: Date.parse(p.startedAt) || Date.now() }))] })
   }
+  private beginLayerRecovery(id: string) {
+    if (this.recovering.has(id)) return
+    const task = this.state.canvas?.layerTasks?.find(job => job.id === id)
+    if (!task) return
+    this.recovering.add(id)
+    this.local = [...this.local, { key: id, prompt: '取回分层结果', size: 'auto', parentId: task.sourceId, startedAt: Date.now() }]
+    this.set({ error: undefined, message: '正在取回分层结果，请稍候。' })
+    this.syncPending()
+  }
+  private finishLayerRecoveries(canvas: Canvas, remote: PendingGeneration[]) {
+    if (!this.recovering.size) return
+    const active = new Set(remote.map(job => job.key)), finished: string[] = []
+    for (const id of this.recovering) {
+      const task = canvas.layerTasks?.find(job => job.id === id)
+      // A missing task means the result was imported. An errored task with no
+      // active host job means this recovery attempt stopped and can be retried.
+      if (!task || (!active.has(id) && !!task.error)) finished.push(id)
+    }
+    if (!finished.length) return
+    for (const id of finished) this.recovering.delete(id)
+    const done = new Set(finished)
+    this.local = this.local.filter(p => !done.has(p.key))
+    this.syncPending()
+    if (finished.some(id => !canvas.layerTasks?.some(task => task.id === id))) this.set({ message: '分层结果已取回。' })
+  }
   private accept(reply: CanvasReply) {
     const { pending, ...canvas } = reply
-    if (pending) { this.remote = pending; this.syncPending() }
+    if (pending) this.remote = pending
+    // A queued click will issue its own request as soon as this poll finishes;
+    // do not clear its local progress card from this older snapshot first.
+    if (!this.queuedResume) this.finishLayerRecoveries(canvas, pending ?? this.remote)
+    if (pending) this.syncPending()
     const current = this.state.canvas
     if (current && canvas.revision <= current.revision) return
     this.set({ canvas, loading: false, error: undefined })
@@ -116,7 +147,12 @@ export class CanvasModel extends Emitter<CanvasState> {
     this.set({ created: [], error: undefined, message: undefined })
   }
   async refresh(resumeLayer?: string): Promise<void> {
-    if (this.reading || this.disposed) return
+    if (resumeLayer) this.beginLayerRecovery(resumeLayer)
+    if (this.disposed) return
+    if (this.reading) {
+      if (resumeLayer) this.queuedResume = resumeLayer
+      return
+    }
     const control = new AbortController(); this.reading = control
     try {
       const reply = await this.fetcher<CanvasReply>(resumeLayer ? this.path + '&resumeLayer=' + encodeURIComponent(resumeLayer) : this.path, control.signal)
@@ -124,8 +160,22 @@ export class CanvasModel extends Emitter<CanvasState> {
       if (!reply.ok) throw new Error(reply.error)
       // Local layout edits in flight win over a poll that read the older file.
       if (this.writes === 0) this.accept(reply.value)
-    } catch (error) { if (!control.signal.aborted) this.set({ loading: false, error: errorText(error, '读取画布失败。') }) }
-    finally { if (this.reading === control) this.reading = undefined; if (this.state.loading) this.set({ loading: false }) }
+    } catch (error) {
+      if (!control.signal.aborted) {
+        if (resumeLayer) {
+          this.recovering.delete(resumeLayer)
+          this.local = this.local.filter(p => p.key !== resumeLayer)
+          this.syncPending()
+        }
+        this.set({ loading: false, error: errorText(error, '读取画布失败。') })
+      }
+    } finally {
+      if (this.reading === control) this.reading = undefined
+      if (this.state.loading) this.set({ loading: false })
+      const queued = this.queuedResume
+      this.queuedResume = undefined
+      if (queued && !this.disposed) void this.refresh(queued)
+    }
   }
   async generate(input: { prompt: string; model?: DrawingModel; aspectRatio?: DrawingRatio; images?: string[]; size?: string; title?: string; style?: GenerationStyle; transparent?: boolean; opaque?: boolean; replaces?: string }, parentId?: string): Promise<boolean> {
     const prompt = input.prompt.trim()
@@ -271,7 +321,7 @@ export class CanvasModel extends Emitter<CanvasState> {
     } catch (error) { this.set({ error: errorText(error, '保存绘图设置失败。') }); return false }
     finally { this.writes--; this.set({ generationSettingsBusy: false }) }
   }
-  override dispose() { clearInterval(this.timer); this.reading?.abort(); for (const e of this.editors.values()) e.dispose(); for (const c of this.generating.values()) c.abort(); super.dispose() }
+  override dispose() { clearInterval(this.timer); this.reading?.abort(); this.queuedResume = undefined; this.recovering.clear(); for (const e of this.editors.values()) e.dispose(); for (const c of this.generating.values()) c.abort(); super.dispose() }
 }
 export const ACTIVE_MS = 2000
 /** Root state: status, settings and the canvas list; per-Session models are cached here. */
