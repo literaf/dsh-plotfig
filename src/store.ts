@@ -2,10 +2,11 @@ import { mkdir, readdir, readFile, writeFile, rename, rm } from 'node:fs/promise
 import { join } from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { entryOf, isRecord, ITEM_ID, SESSION_ID } from './shared/types.js'
-import type { Canvas, CanvasEntry, CanvasItem, CanvasLayer, Composition } from './shared/types.js'
-import type { ArkImage } from './ark.js'
+import type { Canvas, CanvasEntry, CanvasItem, CanvasLayer, Composition, LayerBilling, SavedLayerTask } from './shared/types.js'
+import type { GeneratedImage } from './image-data.js'
 import { parseCompositionEdit } from './shared/layers.js'
 import { parseGenerationStyle } from './shared/research.js'
+import { parseDrawingModel } from './shared/models.js'
 import { createDiagramTemplate } from './shared/templates.js'
 export const GAP = 80
 async function atomic(path: string, data: string | Uint8Array): Promise<void> {
@@ -16,6 +17,7 @@ async function atomic(path: string, data: string | Uint8Array): Promise<void> {
 export const checkSession = (id: string): string => { if (!SESSION_ID.test(id)) throw new Error('无效的对话 ID。'); return id }
 export const checkItem = (id: string): string => { if (!ITEM_ID.test(id)) throw new Error('无效的图片 ID。'); return id }
 export class EditConflict extends Error { constructor() { super('画板已在其他窗口更新，当前编辑仍保留。可另存副本，避免覆盖另一窗口的内容。') } }
+export class CanvasDeleteConflict extends Error {}
 const rightEdge = (canvas: Canvas) => [...canvas.items.filter(i => i.role !== 'layer' && !i.superseded), ...canvas.compositions ?? []].reduce((m, i) => Math.max(m, i.x + i.width + GAP), 0)
 const imageLayer = (asset: CanvasItem, box = { x: 0, y: 0, width: asset.width, height: asset.height }): CanvasLayer => ({
   id: randomUUID(), kind: 'image', name: asset.title, assetId: asset.id, ...box, rotation: 0, opacity: 1, hidden: false, locked: false,
@@ -40,8 +42,13 @@ export class CanvasStore {
     let raw: unknown
     try { raw = JSON.parse(await readFile(this.canvasPath(sessionId), 'utf8')) }
     catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { sessionId, revision: 0, createdAt: now, updatedAt: now, items: [] }
-      throw error
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      // A deleted conversation can draw again. Its revision must still advance in open windows.
+      let revision = 0
+      try { revision = Number(await readFile(this.directory(sessionId) + '.revision', 'utf8')) }
+      catch (cause) { if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause }
+      if (!Number.isSafeInteger(revision) || revision < 0) throw new Error('画布版本记录无效。')
+      return { sessionId, revision, createdAt: now, updatedAt: now, items: [] }
     }
     if (!isRecord(raw) || raw.sessionId !== sessionId || !Array.isArray(raw.items) || typeof raw.revision !== 'number') throw new Error('画布数据无效。')
     return raw as unknown as Canvas
@@ -53,11 +60,36 @@ export class CanvasStore {
     return canvas
   }
   readImage(sessionId: string, itemId: string): Promise<Buffer> { return readFile(this.imagePath(sessionId, itemId)) }
-  async setGenerationStyle(sessionId: string, style: unknown): Promise<Canvas> {
-    const generationStyle = parseGenerationStyle(style)
+  removeCanvas(sessionId: string, expectedRevision: number): Promise<Canvas> {
+    const directory = this.directory(sessionId)
     return this.serial(sessionId, async () => {
       const canvas = await this.get(sessionId)
-      canvas.generationStyle = generationStyle
+      if (canvas.layerTasks?.length) throw new CanvasDeleteConflict('还有待取回的分层结果，请先在画布中处理。')
+      const hasContent = canvas.items.length > 0 || !!canvas.compositions?.length
+      if (!hasContent) return canvas
+      if (canvas.revision !== expectedRevision) throw new CanvasDeleteConflict('画布内容已更新，请核对后重新删除。')
+      const retired = directory + '.deleting'
+      await rm(retired, { recursive: true, force: true })
+      const now = new Date().toISOString()
+      const empty = { sessionId, revision: canvas.revision + 1, createdAt: now, updatedAt: now, items: [] }
+      // One rename unlinks the manifest and every asset together. Only the revision survives.
+      await atomic(directory + '.revision', String(empty.revision))
+      await rename(directory, retired)
+      // The gallery retries cleanup if an open file or a host shutdown interrupts reclamation.
+      await rm(retired, { recursive: true, force: true }).catch(() => {})
+      return empty
+    })
+  }
+  setGenerationStyle(sessionId: string, generationStyle: unknown): Promise<Canvas> {
+    return this.setGenerationOptions(sessionId, { generationStyle })
+  }
+  async setGenerationOptions(sessionId: string, options: { generationStyle?: unknown; generationModel?: unknown }): Promise<Canvas> {
+    const style = options.generationStyle === undefined ? undefined : parseGenerationStyle(options.generationStyle)
+    const model = options.generationModel === undefined ? undefined : parseDrawingModel(options.generationModel)
+    return this.serial(sessionId, async () => {
+      const canvas = await this.get(sessionId)
+      if (style !== undefined) canvas.generationStyle = style
+      if (model !== undefined) canvas.generationModel = model
       return this.commit(canvas)
     })
   }
@@ -110,6 +142,7 @@ export class CanvasStore {
     return this.serial(sessionId, async () => {
       const canvas = await this.get(sessionId)
       if (!canvas.items.some(i => i.id === checkItem(itemId))) throw new Error('图片不存在。')
+      if (canvas.layerTasks?.some(task => task.sourceId === itemId)) throw new Error('此图有待取回的分层结果。')
       if (canvas.compositions?.some(c => c.sourceId === itemId || c.layers.some(l => l.assetId === itemId || l.ocr?.sourceAssetId === itemId))) throw new Error('这张图仍被图层画板使用，请先删除相关画板。')
       // Deleting the shown version reveals the newest remaining one in the same place.
       const removed = canvas.items.find(i => i.id === itemId)!, group = removed.versionOf ?? removed.id
@@ -158,10 +191,26 @@ export class CanvasStore {
       return this.commit(canvas)
     })
   }
-  async addDecomposition(sessionId: string, sourceId: string, images: ArkImage[], warnings: string[] = []): Promise<{ canvas: Canvas; items: CanvasItem[]; composition: Composition }> {
+  async setLayerTask(sessionId: string, job: SavedLayerTask, remove = false) {
+    return this.serial(sessionId, async () => {
+      const canvas = await this.get(sessionId)
+      const others = (canvas.layerTasks ?? []).filter(task => task.id !== job.id)
+      if (!remove && !canvas.items.some(item => item.id === job.sourceId)) throw new Error('分层原图已被删除。')
+      canvas.layerTasks = remove ? others : [...others, job]
+      const source = canvas.items.find(item => item.id === job.sourceId)
+      if (remove && job.error && source) (source.warnings ??= []).push(job.error)
+      return this.commit(canvas)
+    })
+  }
+  async addDecomposition(sessionId: string, sourceId: string, images: GeneratedImage[], warnings: string[] = [], taskId?: string, billing?: LayerBilling): Promise<{ canvas: Canvas; items: CanvasItem[]; composition: Composition }> {
     return this.serial(sessionId, async () => {
       const canvas = await this.get(sessionId), source = canvas.items.find(i => i.id === checkItem(sourceId))
       if (!source) throw new Error('原图不存在，无法保存分层结果。')
+      const task = taskId ? canvas.layerTasks?.find(task => task.id === taskId) : undefined
+      if (taskId) {
+        if (!task) throw new Error('此分层任务已处理。')
+        canvas.layerTasks = canvas.layerTasks!.filter(task => task.id !== taskId)
+      }
       const base = images.find(i => i.layer?.zIndex === 0), width = base?.width ?? source.width, height = base?.height ?? source.height
       const messages = [...warnings], items: CanvasItem[] = [], layers: CanvasLayer[] = []
       if (!base) { messages.push('底图未返回或下载失败，暂用原图作为底层。'); layers.push({ ...imageLayer(source, { x: 0, y: 0, width, height }), locked: true }) }
@@ -177,7 +226,7 @@ export class CanvasStore {
         layers.push({ ...imageLayer(item, box), locked: z === 0 })
       }
       const composition: Composition = { id: randomBytes(6).toString('hex'), title: `${source.title} · 分图层`, sourceId, x: rightEdge(canvas), y: source.y,
-        width, height, background: 'transparent', version: 0, layers, ...(messages.length ? { warnings: messages } : {}) }
+        width, height, background: 'transparent', version: 0, layers, ...(task ? { layerTask: { id: task.id, fingerprint: task.fingerprint, ...(billing && { billing }) } } : {}), ...(messages.length ? { warnings: messages } : {}) }
       ;(canvas.compositions ??= []).push(composition)
       return { canvas: await this.commit(canvas), items, composition }
     })
@@ -186,6 +235,12 @@ export class CanvasStore {
   async list(include: string[] = []): Promise<CanvasEntry[]> {
     let names: string[]
     try { names = await readdir(this.root) } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; names = [] }
+    // Finish reclaiming files if the host stopped after the deletion was committed.
+    for (const name of names) {
+      if (!name.endsWith('.deleting')) continue
+      const id = name.slice(0, -'.deleting'.length)
+      if (SESSION_ID.test(id)) await this.serial(id, () => rm(join(this.root, name), { recursive: true, force: true })).catch(() => {})
+    }
     const wanted = new Set(include), all = [...new Set([...names, ...include])].filter(n => SESSION_ID.test(n))
     const entries = await Promise.all(all.map(async n => { try { const c = await this.get(n); return c.items.length || c.compositions?.length || wanted.has(n) ? entryOf(c) : undefined } catch { return undefined } }))
     return entries.filter((e): e is CanvasEntry => !!e).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))

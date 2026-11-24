@@ -1,10 +1,13 @@
-import { ROUTE } from '../shared/types.js'
-import type { Canvas, CanvasEntry, CanvasItem, Composition, PendingGeneration, Status } from '../shared/types.js'
+import { isAI4ScholarKey, KEY_REF, ROUTE } from '../shared/types.js'
+import type { Canvas, CanvasEntry, CanvasItem, Composition, LayerQuote, PendingGeneration, PluginUpdate, Status } from '../shared/types.js'
 import type { CredentialsPort } from './credentials-port.js'
 import { EditorModel } from './editor-model.js'
 import { IMAGE_EDIT_LABELS } from '../shared/image-edit.js'
 import type { ImageEditInput } from '../shared/image-edit.js'
 import type { GenerationStyle } from '../shared/research.js'
+import type { DrawingModel, DrawingRatio } from '../shared/models.js'
+import { checkInstallAction, installPlotFig } from './plugin-update.js'
+import type { CheckedRelease, Installation, PluginUpdateManager } from './plugin-update.js'
 export interface Catalog extends Status { canvases: CanvasEntry[]; active?: Record<string, PendingGeneration[]> }
 type CanvasReply = Canvas & { pending?: PendingGeneration[] }
 export interface State {
@@ -13,6 +16,7 @@ export interface State {
   keyBusy: boolean
   settingsBusy: boolean
   checkBusy?: boolean
+  installation?: Installation | undefined
   error?: string | undefined
   message?: string | undefined
 }
@@ -25,7 +29,7 @@ export interface CanvasState {
   message?: string | undefined
   /** Item ids created by the most recent generation, for selection and reveal. */
   created: string[]
-  styleBusy?: boolean
+  generationSettingsBusy?: boolean
 }
 export interface PendingView { key: string; prompt: string; size?: string | undefined; parentId?: string | undefined; startedAt: number; replaces?: string | undefined }
 export const MESSAGE_MS = 4000
@@ -104,11 +108,18 @@ export class CanvasModel extends Emitter<CanvasState> {
     if (current && canvas.revision <= current.revision) return
     this.set({ canvas, loading: false, error: undefined })
   }
-  async refresh(): Promise<void> {
+  acceptDeletion(empty: Canvas) {
+    this.accept(empty)
+    if (this.state.canvas?.revision !== empty.revision) return
+    for (const editor of this.editors.values()) editor.dispose()
+    this.editors.clear()
+    this.set({ created: [], error: undefined, message: undefined })
+  }
+  async refresh(resumeLayer?: string): Promise<void> {
     if (this.reading || this.disposed) return
     const control = new AbortController(); this.reading = control
     try {
-      const reply = await this.fetcher<CanvasReply>(this.path, control.signal)
+      const reply = await this.fetcher<CanvasReply>(resumeLayer ? this.path + '&resumeLayer=' + encodeURIComponent(resumeLayer) : this.path, control.signal)
       if (control.signal.aborted || this.disposed) return
       if (!reply.ok) throw new Error(reply.error)
       // Local layout edits in flight win over a poll that read the older file.
@@ -116,12 +127,12 @@ export class CanvasModel extends Emitter<CanvasState> {
     } catch (error) { if (!control.signal.aborted) this.set({ loading: false, error: errorText(error, '读取画布失败。') }) }
     finally { if (this.reading === control) this.reading = undefined; if (this.state.loading) this.set({ loading: false }) }
   }
-  async generate(input: { prompt: string; images?: string[]; size?: string; title?: string; style?: GenerationStyle; transparent?: boolean; opaque?: boolean; replaces?: string }, parentId?: string): Promise<boolean> {
+  async generate(input: { prompt: string; model?: DrawingModel; aspectRatio?: DrawingRatio; images?: string[]; size?: string; title?: string; style?: GenerationStyle; transparent?: boolean; opaque?: boolean; replaces?: string }, parentId?: string): Promise<boolean> {
     const prompt = input.prompt.trim()
     if (!prompt) return false
     const key = `local-${++this.serial}`, control = new AbortController()
     this.generating.set(key, control)
-    this.local = [...this.local, { key, prompt, size: input.size, parentId, startedAt: Date.now(), replaces: input.replaces }]
+    this.local = [...this.local, { key, prompt, size: input.aspectRatio && input.aspectRatio !== 'auto' ? input.aspectRatio : input.size, parentId, startedAt: Date.now(), replaces: input.replaces }]
     this.set({ error: undefined, message: undefined }); this.syncPending()
     try {
       const reply = await this.fetcher<{ canvas: Canvas; created: string[] }>(`${ROUTE}/generate?session=${encodeURIComponent(this.sessionId)}`, control.signal, { ...input, prompt })
@@ -201,11 +212,23 @@ export class CanvasModel extends Emitter<CanvasState> {
       this.accept(reply.value.canvas); this.onChange(); return true
     } catch (error) { this.set({ error: errorText(error, '删除画板失败。') }); return false }
   }
-  async decompose(input: { image: string; maxImages: number; prompt: string }): Promise<Composition> {
+  async layerQuote(maxImages: number, signal: AbortSignal): Promise<LayerQuote> {
+    const reply = await this.fetcher<LayerQuote>(`${ROUTE}/layer-quote?maxImages=${maxImages}`, signal)
+    if (!reply.ok) throw new Error(reply.error)
+    return reply.value
+  }
+  async dismissLayerTask(id: string) {
+    try {
+      const reply = await this.fetcher<Canvas>(this.path, new AbortController().signal, { dismissLayerTask: id }, 'PATCH')
+      if (!reply.ok) throw new Error(reply.error)
+      this.accept(reply.value)
+    } catch (error) { this.set({ error: errorText(error, '无法移除分层取回记录。') }) }
+  }
+  async decompose(input: { image: string; maxImages: number; prompt: string; quotedCredits: number }): Promise<Composition> {
     const key = `split-${++this.serial}`, parentId = input.image.slice(5)
     this.local = [...this.local, { key, prompt: `分图层 · ${this.state.canvas?.items.find(i => i.id === parentId)?.title ?? ''}`, parentId, startedAt: Date.now() }]; this.syncPending()
     try {
-      const reply = await this.fetcher<{ canvas: Canvas; composition: Composition }>(`${ROUTE}/decompose?session=${encodeURIComponent(this.sessionId)}`, new AbortController().signal, input)
+      const reply = await this.fetcher<{ canvas: Canvas; composition: Composition }>(`${ROUTE}/decompose?session=${encodeURIComponent(this.sessionId)}`, new AbortController().signal, { ...input, requestId: crypto.randomUUID() })
       if (!reply.ok) throw new Error(reply.error)
       this.accept(reply.value.canvas); this.onChange(); return reply.value.composition
     } finally { this.local = this.local.filter(p => p.key !== key); this.syncPending() }
@@ -238,21 +261,22 @@ export class CanvasModel extends Emitter<CanvasState> {
     if (!reply.ok) throw new Error(reply.error)
     this.accept(reply.value.canvas); this.onChange(); return reply.value.item
   }
-  async setGenerationStyle(generationStyle: GenerationStyle): Promise<boolean> {
-    if (this.state.styleBusy) return false
-    this.set({ styleBusy: true, error: undefined }); this.writes++
+  async setGenerationOptions(options: { generationStyle?: GenerationStyle; generationModel?: DrawingModel }): Promise<boolean> {
+    if (this.state.generationSettingsBusy) return false
+    this.set({ generationSettingsBusy: true, error: undefined }); this.writes++
     try {
-      const reply = await this.fetcher<Canvas>(this.path, new AbortController().signal, { generationStyle }, 'PATCH')
+      const reply = await this.fetcher<Canvas>(this.path, new AbortController().signal, options, 'PATCH')
       if (!reply.ok) throw new Error(reply.error)
       this.accept(reply.value); return true
-    } catch (error) { this.set({ error: errorText(error, '保存风格失败。') }); return false }
-    finally { this.writes--; this.set({ styleBusy: false }) }
+    } catch (error) { this.set({ error: errorText(error, '保存绘图设置失败。') }); return false }
+    finally { this.writes--; this.set({ generationSettingsBusy: false }) }
   }
   override dispose() { clearInterval(this.timer); this.reading?.abort(); for (const e of this.editors.values()) e.dispose(); for (const c of this.generating.values()) c.abort(); super.dispose() }
 }
 export const ACTIVE_MS = 2000
 /** Root state: status, settings and the canvas list; per-Session models are cached here. */
 export class Controller extends Emitter<State> {
+  updateManager?: PluginUpdateManager
   private refreshRequest: AbortController | undefined
   private models = new Map<string, CanvasModel>()
   private active: Record<string, PendingGeneration[]> = {}
@@ -286,6 +310,26 @@ export class Controller extends Emitter<State> {
     if (!model) { model = new CanvasModel(sessionId, this.fetcher, () => { void this.attach() }); this.models.set(sessionId, model) }
     return model
   }
+  async removeCanvases(entries: readonly CanvasEntry[]): Promise<Array<{ entry: CanvasEntry; error: string }>> {
+    const removed = new Set<string>()
+    const failed: Array<{ entry: CanvasEntry; error: string }> = []
+    for (const entry of entries) {
+      try {
+        const query = new URLSearchParams({ session: entry.sessionId, revision: String(entry.revision) })
+        const reply = await this.fetcher<Canvas>(`${ROUTE}/canvas?${query}`, new AbortController().signal, undefined, 'DELETE')
+        if (!reply.ok) throw new Error(reply.error)
+        this.models.get(entry.sessionId)?.acceptDeletion(reply.value)
+        removed.add(entry.sessionId)
+      } catch (error) { failed.push({ entry, error: errorText(error, '删除失败，请重试。') }) }
+    }
+    const catalog = this.state.catalog
+    if (catalog && removed.size) {
+      this.set({ catalog: { ...catalog, canvases: catalog.canvases.filter(entry => !removed.has(entry.sessionId)) } })
+      this.notify(`已删除 ${removed.size} 个画布。`)
+    }
+    await this.attach()
+    return failed
+  }
   async attach(): Promise<void> {
     this.refreshRequest?.abort()
     const control = new AbortController(); this.refreshRequest = control
@@ -308,7 +352,32 @@ export class Controller extends Emitter<State> {
     } catch (error) { this.set({ error: errorText(error, '保存设置失败。') }) }
     finally { this.set({ settingsBusy: false }) }
   }
-  /** Lists models with the saved key; never generates or bills. */
+  async checkForUpdate(signal: AbortSignal): Promise<CheckedRelease> {
+    if (this.state.installation?.phase === 'installing') return this.state.installation.release
+    const reply = await this.fetcher<PluginUpdate>(ROUTE + '/update', signal)
+    if (!reply.ok) throw new Error(reply.error)
+    const result = reply.value
+    if (!result || typeof result.currentVersion !== 'string' || typeof result.latestVersion !== 'string' ||
+        !['available', 'current', 'ahead'].includes(result.status)) throw new Error('无效的版本检查结果。')
+    const checked = await checkInstallAction(result, this.updateManager, signal)
+    // Another open view may have started updating while we were checking.
+    const active = this.getSnapshot().installation
+    if (active?.phase === 'installing') return active.release
+    if (!signal.aborted && active) this.set({ installation: undefined })
+    return checked
+  }
+  async installUpdate(release: CheckedRelease): Promise<void> {
+    if (release.status !== 'available' || release.action !== 'update' || this.state.installation) return
+    this.set({ installation: { phase: 'installing', release } })
+    try {
+      if (!this.updateManager) throw new Error('当前窗口没有插件更新权限。')
+      const phase = await installPlotFig(this.updateManager, release.latestVersion)
+      this.set({ installation: { phase, release } })
+    } catch (error) {
+      this.set({ installation: { phase: 'error', release, message: errorText(error, '未能确认更新结果，请重新检查版本。') } })
+    }
+  }
+  /** Checks the AI4Scholar balance and drawing capability for free. */
   async checkConnection(): Promise<void> {
     if (this.state.checkBusy || !this.state.catalog?.configured) return
     this.set({ checkBusy: true, error: undefined, message: undefined })
@@ -323,9 +392,11 @@ export class Controller extends Emitter<State> {
     if (!text.trim() || this.state.keyBusy || !this.state.catalog) return false
     this.set({ keyBusy: true, error: undefined, message: undefined })
     try {
-      const port = this.credentials(), ref = this.state.catalog.keyRef
-      if ((await port.describe(ref))?.writable === false) throw new Error('Key 由环境变量或只读来源管理，请在启动环境中修改。')
-      await port.set(ref, text.trim()); await this.attach(); this.set({ message: '方舟 API Key 已保存。' }); return true
+      const key = text.trim()
+      if (!isAI4ScholarKey(key)) throw new Error('请输入以 sk-user- 开头的 AI4Scholar API Key。')
+      const port = this.credentials()
+      if ((await port.describe(KEY_REF))?.writable === false) throw new Error('Key 由环境变量或只读来源管理，请在启动环境中修改。')
+      await port.set(KEY_REF, key); await this.attach(); this.set({ message: 'AI4Scholar API Key 已保存。' }); return true
     } catch (error) { this.set({ error: errorText(error, '保存失败。') }); return false }
     finally { this.set({ keyBusy: false }) }
   }
@@ -333,9 +404,9 @@ export class Controller extends Emitter<State> {
     if (!this.state.catalog || this.state.keyBusy) return
     this.set({ keyBusy: true, error: undefined })
     try {
-      const port = this.credentials(), ref = this.state.catalog.keyRef
-      if ((await port.describe(ref))?.writable === false) throw new Error('Key 由环境变量或只读来源管理，请在启动环境中移除。')
-      await port.unset(ref); await this.attach(); this.set({ message: '已移除方舟 API Key。' })
+      const port = this.credentials()
+      if ((await port.describe(KEY_REF))?.writable === false) throw new Error('Key 由环境变量或只读来源管理，请在启动环境中移除。')
+      await port.unset(KEY_REF); await this.attach(); this.set({ message: '已移除 AI4Scholar API Key。' })
     } catch (error) { this.set({ error: errorText(error, '移除失败。') }) }
     finally { this.set({ keyBusy: false }) }
   }

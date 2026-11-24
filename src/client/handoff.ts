@@ -1,5 +1,7 @@
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import type { CanvasItem } from '../shared/types.js'
+import { insertImageReference, referenceText } from './native-references.js'
+export { referenceText } from './native-references.js'
 
 export type Outcome = 'filled' | 'busy' | 'copied' | 'unavailable'
 type ItemReference = Pick<CanvasItem, 'id' | 'title'>
@@ -16,7 +18,6 @@ export interface ConversationActions {
   prompt(text: string): Promise<Outcome>
   focus(): Promise<Outcome>
 }
-export const referenceText = (item: ItemReference): string => `[PlotFig 图片 item:${item.id} ${item.title}] `
 
 /** Append through the host's structured editor, preserving references, quotes and attachments. Never submit. */
 async function handoff(ctx: Host, sessionId: string, text: string, duplicate?: string): Promise<Outcome> {
@@ -46,12 +47,19 @@ async function handoff(ctx: Host, sessionId: string, text: string, duplicate?: s
 }
 
 export function referenceItem(ctx: Host, sessionId: string, item: ItemReference): Promise<Outcome> {
+  const result = insertImageReference(ctx, sessionId, item, 'reference')
+  if (result !== undefined) return Promise.resolve(result ? 'filled' : 'busy')
   return handoff(ctx, sessionId, referenceText(item), `item:${item.id}`)
+}
+function editItem(ctx: Host, sessionId: string, item: ItemReference): Promise<Outcome> {
+  const result = insertImageReference(ctx, sessionId, item, 'edit')
+  if (result !== undefined) return Promise.resolve(result ? 'filled' : 'busy')
+  return handoff(ctx, sessionId, `请使用 PlotFig 编辑 ${referenceText(item)}，修改要求：`, `item:${item.id}`)
 }
 export function conversationActions(ctx: Host, sessionId: string): ConversationActions {
   return {
     reference: item => referenceItem(ctx, sessionId, item),
-    edit: item => handoff(ctx, sessionId, `请使用 PlotFig 编辑 ${referenceText(item)}，修改要求：`, `item:${item.id}`),
+    edit: item => editItem(ctx, sessionId, item),
     prompt: text => handoff(ctx, sessionId, `请使用 PlotFig 生成图片：${text}`, text),
     focus: () => handoff(ctx, sessionId, ''),
   }

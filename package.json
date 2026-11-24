@@ -1,9 +1,9 @@
 {
   "name": "dsh-plotfig",
-  "version": "0.1.0-beta.1",
-  "description": "PlotFig for DeepSeek Harness: scientific figures with Seedream 5.5 — illustration styles, image generation and editing, layer splitting, editable OCR text, and PNG/SVG/PDF/PSD export.",
+  "version": "0.6.1",
+  "description": "PlotFig for DeepSeek Harness: create scientific figures with Seedream, GPT Image and Nano Banana through AI4Scholar, edit images and OCR text, split layers, and export PNG/SVG/PDF/PSD.",
   "type": "module",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "author": "ai4scholar",
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
@@ -27,14 +27,20 @@
     "LICENSE",
     "CHANGELOG.md",
     "README_CN.md",
-    "RELEASING.md"
+    "RELEASING.md",
+    "screenshots.json",
+    "LICENSING.md",
+    "COMMERCIAL-LICENSE.md",
+    "SOURCE.md",
+    "THIRD_PARTY_NOTICES.md",
+    "LICENSES"
   ],
   "sideEffects": false,
   "keywords": [
     "dsh-plugin",
     "deepseek-harness",
     "seedream",
-    "volcengine",
+    "ai4scholar",
     "image-generation",
     "canvas",
     "scientific-illustration",
@@ -77,6 +83,8 @@
     "sync-mirror": "node scripts/sync-mirror.mjs"
   },
   "dependencies": {
+    "@napi-rs/image": "1.16.0",
+    "image-size": "2.1.0",
     "jpeg-js": "0.4.4",
     "pngjs": "7.0.0"
   },
@@ -123,5 +131,12 @@
     "vitest": "^4.1.8"
   },
   "icon": "./assets/icon.svg",
-  "homepage": "https://www.npmjs.com/package/dsh-plotfig"
+  "homepage": "https://ai4scholar.net/integrations/dsh-plotfig?src=dsh_plotfig",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/literaf/dsh-plotfig.git"
+  },
+  "bugs": {
+    "url": "https://github.com/literaf/dsh-plotfig/issues"
+  }
 }

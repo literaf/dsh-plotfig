@@ -1,6 +1,76 @@
 # Changelog
 
-## Unreleased
+## 0.6.1 — 2026-11-24
+
+- Show native conversation image references as thumbnail cards with the image name and a remove action. References survive drafts, undo and reload, and remain tied to the same Session when editing or quoting an image from the right canvas.
+- Add a clear **上传图片 / Upload image** action to the standalone canvas composer. PNG and JPEG files up to 30 MB are stored locally without a model call, can be kept as a reference, and remain available for later editing or export.
+- Keep the existing research-tool import flow and route both entry points through the same validated, per-Session image importer. Imported JPEGs are normalized to local PNGs; PNG bytes and alpha are preserved.
+
+## 0.6.0 — 2026-11-23
+
+### Licensing change
+
+- Change the public license for AI4Scholar-authored code to **AGPL-3.0-only**, with separate written commercial licensing available through [literaf@proton.me](mailto:literaf@proton.me). Commercial use that complies with AGPL remains permitted.
+- Preserve all existing MIT grants for **0.5.1 and earlier releases**. Third-party licenses and separately identified asset terms remain applicable.
+- Include licensing guidance, the historical MIT notice, third-party notices and version-specific Corresponding Source instructions in the npm package.
+- Use a new minor version to make this license transition explicit. Plugin features, API billing and runtime behavior are unchanged.
+- Include the plugin-specific `src` attribution parameter in the package homepage URL.
+
+## 0.5.1 (2026-11-23)
+
+- Link the npm package to the public PlotFig source repository, issue tracker and AI4Scholar installation guide.
+- Declare the existing screenshots in `screenshots.json` and add a raster storefront icon for plugin directories.
+- Update the installation and upgrade instructions for this metadata release. Drawing and canvas behavior are unchanged.
+
+## 0.5.0 (2026-11-23)
+
+- Send `/plotfig` in the DSH chat composer to open the current conversation’s canvas, or follow it with a description to generate or edit an image. The existing `/seedream` drawing command is also available.
+- Put a prominent Get Key button beside the API key field in Settings. The key status sits beside the field label, and credit details expand on demand.
+- The Seedream “AI 生成” watermark now defaults to off. PlotFig keeps your saved watermark preference.
+
+## 0.4.0 (2026-11-23)
+
+- Delete a canvas from Recent or All Canvases. Use Manage Canvases in the full gallery to select several or all eligible canvases and confirm one batch deletion.
+- The confirmation lists the selected canvases. Deleting removes their local images and layers while preserving the associated conversations. Canvases with running jobs or layer results awaiting retrieval are protected. If a canvas changes before confirmation, review the updated canvas before deleting it.
+
+## 0.3.2 (2026-11-23)
+
+- The AI4Scholar link in PlotFig settings opens the homepage. The Chinese and English guides link to the homepage in their respective languages.
+
+## 0.3.1 (2026-11-22)
+
+- Show the PlotFig logo and name on a single line in the home header. The total appears beside the link to all canvases.
+
+## 0.3.0 (2026-11-22)
+
+- Install a new stable PlotFig release directly from the gallery’s update dialog on supported Harness hosts. The dialog shows installation progress and whether a restart is needed.
+
+## 0.2.1 (2026-11-22)
+
+- Fix installation and upgrades through the default DeepSeek Harness plugin manager. PlotFig now uses a prebuilt image decoder for JPEG and WebP results so the manager can install it with its standard build-script policy.
+
+## 0.2.0 (2026-11-22)
+
+- Choose from the nine AI4Scholar canvas models in the composer, with Seedream 5.5 selected by default. Each canvas remembers its model across sessions, and regeneration uses the original image’s model. The gallery header now shows the canvas count and the idle composer footer shows the keyboard shortcuts. Canvases and images saved before this release use Seedream 5.5 by default.
+- Add a manual PlotFig update check to the gallery header. It compares the installed version with the latest stable npm release and offers a shortcut to the host plugin manager when an update is available.
+- Temporarily hide the flowchart category and its two templates from the template picker. All six model architecture, cycle and timeline templates remain available, and saved flowcharts can still be edited and exported.
+- The scientific illustration shortcut focuses the prompt and shows how to generate. Closing the tools menu preserves focus in the canvas or conversation input.
+
+## 0.1.1 (2026-11-21)
+
+- The API key links in PlotFig settings and both READMEs open the setup instructions with the PlotFig referral source.
+
+## 0.1.0 (2026-11-21)
+
+First public npm release of PlotFig for DeepSeek Harness Desktop. Install with `dsh plugin --profile desktop add dsh-plotfig`.
+
+- Generate and edit scientific illustrations with Seedream 5.5 using your AI4Scholar key, or start with one of eight local diagram templates.
+- Split figures into movable layers and edit recognized text. The canvas shows the maximum credit reservation before a split and the actual charge after delivery.
+- Export figures as PNG, SVG, PDF or layered PSD. The README describes the supported content and font behavior for each format.
+
+## 0.1.0-beta.2 (2026-11-21)
+
+Beta installation package for DeepSeek Harness Desktop. Transparent source images are composited onto white for the AI4Scholar layer request. The canvas keeps the source image and the foreground layers retain their alpha channels.
 
 - Replace the plugin icon with the PlotFig mark cut from the original logo, without a background tile; the P follows the sidebar text color and the leaf is burnt orange on light themes and lime on dark ones. Add the PlotFig logo to the top of both READMEs: burnt orange in light mode, lime in dark mode.
 
@@ -8,18 +78,19 @@
 
 - Add 重新生成: redo a generated image in place, keep older versions and switch between them without a model call.
 - Add `seedream_generate_batch` for 2–10 planned images in one conversation request, run in order with per-item failure reporting and no retries.
-- Add a free 测试连接 button that lists Ark models with the saved key and checks that Seedream 5.5 is available.
+- Show the maximum reservation before a split, then keep the final charge and returned credits with the editable board.
+- Route generation, edits and quoted layer tasks through AI4Scholar using the shared `AI4SCHOLAR_API_KEY`. The free 测试连接 button checks the balance and Seedream availability.
 
 ## 0.1.0-beta.1 (2026-11-19)
 
-First public prerelease. Everything below was developed locally before this release.
+Local prerelease build for installation testing.
 
 - Let the canvas composer hold up to 10 references (加入参考), numbered 图1… with the main image first; repeated edits request opaque output for consistency.
 - Flag inpaint results whose drawing crossed a box edge and was cut off on restore; ask the model to keep objects and shadows inside the boxes.
 - Add a 透明背景 composer toggle and `transparent` tool option for native RGBA generation, with a warning when no transparency returns.
-- Add 局部重绘 (inpaint): boxed regions sent as Ark `<bbox>` tags with a required description; pixels outside are restored from the source.
+- Add 局部重绘 (inpaint): boxed regions sent as `<bbox>` tags with a required description; pixels outside are restored from the source.
 - Let 拆分图层 box regions to separate, appended to the prompt as normalized `<bbox>` tags.
-- Map all 228 Ark OCR fonts, including Chinese names, to category-aware CSS stacks and PSD PostScript names.
+- Map all 228 supported OCR fonts, including Chinese names, to category-aware CSS stacks and PSD PostScript names.
 - Flag expansion passes in which the model draws a straight line parallel to the seam, such as a panel edge, found in a real test that passed every other check.
 - Run multi-sided expansion as chained single-sided passes, one billed image per side, saving completed passes when a later one fails. Original pixels stay byte-identical; real three-side test passed.
 - Add 变清晰 (enhance): upscale to the ~4.62 MP model limit, keep source transparency, refill areas the model changed (such as rewritten words) from the upscaled source, and always hold results for review.
@@ -27,7 +98,7 @@ First public prerelease. Everything below was developed locally before this rele
 - Standardize six base appearance presets with explicit visual rules; add naturalistic illustration and keep the former journal preset as a backwards-compatible saved value, without silently remapping existing canvases. Keep subject, figure type, viewpoint, layout, palette and effects independent.
 - Use cross-disciplinary representative references in the style picker and keep six saved microscope outputs as a separate controlled visual audit. Record provenance and limitations: views and proportions drift, naturalistic and 3D are still close, and cross-subject stability is unverified. The picker update makes no model calls; the audit retains its six real paid outputs with no automatic retries.
 
-- Add eight original, local diagram templates in four categories with three palettes, available through a compact composer button. Keep browsing separate from explicit creation, and allow templates without Ark credentials.
+- Add eight original, local diagram templates in four categories with three palettes, available through a compact composer button. Keep browsing separate from explicit creation, and allow templates without a drawing API key.
 - Support rounded nodes, diamond decisions, editable node labels and attached arrows. Recompute endpoints after edits; preserve connection-aware copy, detach, autosave and undo/redo. Include source-free artboards in recent/all-canvas lists and allow conflict recovery as a separate copy.
 - Export vector/text artboards as SVG using canvas text wrapping; retain editable node labels in PSD groups. Existing raster/OCR artboards keep their export paths. New diagram primitives require this build or later.
 
@@ -41,7 +112,7 @@ First public prerelease. Everything below was developed locally before this rele
 - Import PNG/JPEG locally without a model call, preserving PNG bytes and alpha. Route tools to split/cutout confirmation, existing OCR text properties, or a reference/sketch draft. Keep native conversation drafts intact and avoid automatic submission on tool or style selection.
 - Validate request forwarding, per-canvas isolation, file validation, persistence, confirmations, native drafts and narrow layouts with automated, mocked-request and isolated-host checks. No new paid outputs were used for this iteration; style and sketch output quality remain unvalidated.
 
-- Keep saved canvases accessible for local layer editing and export without an Ark key. Show setup initially only when there are no saved canvases; model calls still require credentials. Add regression coverage and support the current host's minified slot declarations in native-page checks.
+- Keep saved canvases accessible for local layer editing and export without an API key. Show setup initially only when there are no saved canvases; model calls still require credentials. Add regression coverage and support the current host's minified slot declarations in native-page checks.
 - Complete one live OCR decomposition acceptance on 2026-11-18: 13 paid outputs, seven usable OCR layers, no automatic retries. Validate conversion, mixed Chinese/English edits, restore/undo, movement/order, reload and PNG/PSD exports; independent PSD parsing retains 13 top-level objects and 13 text records. Decorative titles can remain raster-only and model stacking can need manual adjustment. Fresh external-editor validation remains unavailable; outpainting is deferred from the initial-release acceptance scope.
 
 - Place detailed-editor tools in a slim vertical dock on the left, with menus opening to the right. Group undo/redo with bottom zoom controls and fit the artboard within the remaining space; keep narrow property panels clear of both control groups.
@@ -81,7 +152,7 @@ First public prerelease. Everything below was developed locally before this rele
 
 ## 0.1.0
 
-First version. Not published yet; tested locally against real Ark requests and the Harness 0.2.2-rc web and desktop hosts.
+The first local build was tested with live Seedream requests and the Harness 0.2.2-rc web and desktop hosts.
 
 - Tools `seedream_generate` (text-to-image and editing with up to 10 references: canvas items, https URLs, local paths) and `seedream_canvas` (list, no charge), plus the `/seedream` command.
 - Conversation canvases: one per conversation, opened in the right Sidebar from the conversation header (Harness ≥ 0.2.2). The canvas opens on its own when the conversation starts a generation, and shows a timed placeholder until the image arrives.
@@ -91,5 +162,5 @@ First version. Not published yet; tested locally against real Ark requests and t
 - Image actions: edit in place with the source image shown as context, reference into the conversation draft, download, delete with inline confirmation.
 - Seedream panel lists every canvas, with type, image count, recency and a running badge.
 - Readable image titles from the first clause of the prompt.
-- Settings: Ark key, default size, watermark (on by default, as in Ark).
+- Added settings for the drawing API key, default image size, and watermark. The watermark defaults to on.
 - Not included yet: layer decomposition, text and shape overlays, background removal, erase, outpainting, upscaling.

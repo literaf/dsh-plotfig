@@ -1,15 +1,28 @@
 import type { ComponentType } from 'react'
 import { useEffect, useSyncExternalStore } from 'react'
-import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
+import type { ClientContext, SessionId } from '@deepseek-ai/dsh-client-runtime/client'
+import type { CommandResult } from '@deepseek-ai/dsh-commands/types'
 import { Controller } from './controller.js'
+import type { PluginUpdateManager } from './plugin-update.js'
 import { resolveCredentialsPort } from './credentials-port.js'
 import { Workspace, Settings, Icon, keyStatus } from './Workspace.js'
 import { CanvasView } from './Canvas.js'
 import { installStyles } from './styles.js'
 import { conversationActions } from './handoff.js'
+import { registerImageReferenceSource } from './native-references.js'
+import type { ReferenceService } from './native-references.js'
+import { ConversationReferences } from './ConversationReferences.js'
+import type { ConversationReferenceProps } from './ConversationReferences.js'
 import { CanvasNavigation, showCanvas } from './navigation.js'
 import type { SidebarRight } from './navigation.js'
 import { PANEL, TAB_ID, TAB_KIND } from '../shared/types.js'
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    'command/executed'(sessionId: SessionId, name: string, result: CommandResult): void
+  }
+}
+
 export const inject = ['slots']
 interface Slots {
   inject(name: string, callback: () => () => void): () => void
@@ -20,18 +33,39 @@ interface TabRegistry { register(definition: { id: string; kind: string; keepMou
 interface TabBodyProps { sessionId: string; useTabInfo(): { tab: { visible: boolean } } }
 export function apply(ctx: ClientContext): void {
   const controller = new Controller(() => resolveCredentialsPort({ connection: ctx.get('connection'), remoteCredentials: ctx.get('remote.credentials') }))
+  ctx.inject(['remote.pluginManager', 'remoteAccess'], child => {
+    const manager = child.get('remote.pluginManager' as never) as PluginUpdateManager | undefined
+    const access = child.get('remoteAccess' as never) as { whenAccess(action: string, setup: () => () => void): void } | undefined
+    if (typeof manager?.updateBundle === 'function' && typeof manager.listBundles === 'function') {
+      access?.whenAccess('pluginManager/updateBundle', () => {
+        controller.updateManager = manager
+        return () => { delete controller.updateManager }
+      })
+    }
+  })
   ctx.effect(() => installStyles(), 'seedream: styles')
   ctx.effect(() => () => controller.dispose(), 'seedream: state')
   const slots = ctx.slots as unknown as Slots
+  ctx.inject(['inputTriggers'], child => {
+    const service = child.get('inputTriggers' as never) as ReferenceService | undefined
+    if (typeof service?.registerSource !== 'function') return
+    child.effect(() => registerImageReferenceSource(ctx, service), 'seedream: image references')
+    child.effect(() => slots.inject('conversation.input.dock', () => slots.register({ name: 'conversation.input.dock', id: 'plotfig-image-references', order: 40 },
+      (props: ConversationReferenceProps) => <ConversationReferences {...props} ctx={ctx}/>)), 'seedream: image reference cards')
+  })
   const navigation = new CanvasNavigation(ctx)
   ctx.effect(() => () => navigation.dispose(), 'seedream: navigation')
-  const Root = () => <Workspace controller={controller} openConversation={id => navigation.open(id)} conversation={id => conversationActions(ctx, id)}/>
+  const Root = () => {
+    const manager = ctx.get('pluginNavigation' as never) as { openBundle(name: string): void } | undefined
+    return <Workspace controller={controller} openConversation={id => navigation.open(id)} conversation={id => conversationActions(ctx, id)}
+      openPluginManager={manager?.openBundle ? () => manager.openBundle('dsh-plotfig') : undefined}/>
+  }
   slots.inject('main', () => slots.register({ name: 'main', key: PANEL }, Root))
   slots.inject('sidebar.panellist', () => slots.register({ name: 'sidebar.panellist', id: PANEL, order: 67, label: () => 'PlotFig' }, () => <Icon/>))
   const Config = ({ view = 'page' }: { view?: 'summary' | 'page' }) => {
     const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot)
     return <div className="sd" style={{ height: 'auto', overflow: 'visible' }}>{view === 'summary'
-      ? <p style={{ margin: 0, color: 'var(--sd-muted)', fontSize: 12 }}>{keyStatus(state)} · 打开详情配置方舟 Key</p>
+      ? <p style={{ margin: 0, color: 'var(--sd-muted)', fontSize: 12 }}>AI4Scholar API Key · {keyStatus(state)}</p>
       : <Settings controller={controller}/>}</div>
   }
   slots.inject('plugins.bundle.config', () => slots.register({ name: 'plugins.bundle.config', key: 'dsh-plotfig' }, Config))
@@ -51,6 +85,9 @@ export function apply(ctx: ClientContext): void {
     slots.inject('sidebar.right.pane.tab', () => slots.register({ name: 'sidebar.right.pane.tab', key: TAB_ID }, Body))
     /** Open the canvas tab in this Session and make sure the column is showing it. */
     const show = (sessionId: string) => showCanvas(right, sessionId)
+    child.on('command/executed', (sessionId, name, result) => {
+      if (name === 'plotfig' && result.kind === 'success') show(sessionId)
+    })
     // Mounted in each conversation header: opens the canvas when that conversation starts a generation.
     const Open = ({ sessionId }: { sessionId: string }) => {
       const active = useSyncExternalStore(controller.subscribeActive, controller.getActive)

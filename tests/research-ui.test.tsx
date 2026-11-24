@@ -21,8 +21,9 @@ const events = () => ({ reference: vi.fn(), edit: vi.fn(), prompt: vi.fn(async (
 function harness(sessionId = 'board-ui', items: CanvasItem[] = [source]) {
   let canvas: Canvas = { sessionId, revision: 0, createdAt: 'now', updatedAt: 'now', items }
   const fetcher = vi.fn(async (path: string, _signal: AbortSignal, data?: unknown) => {
-    const body = data as { generationStyle?: Canvas['generationStyle'] } | undefined
-    if (body?.generationStyle) canvas = { ...canvas, revision: canvas.revision + 1, generationStyle: body.generationStyle }
+    const body = data as Pick<Canvas, 'generationStyle' | 'generationModel'> | undefined
+    if (path.includes('/layer-quote?')) return { ok: true, value: { enabled: true, maxImages: 30, supportedMaxImages: 100, creditCost: 182, pricing: { mode: 'per_output_v1', inputCredits: 2, standardCredits: 3, largeCredits: 6, standardMaxPixels: 2610000 } } }
+    if (body?.generationStyle || body?.generationModel) canvas = { ...canvas, revision: canvas.revision + 1, ...body }
     if (path.includes('/import-image')) { canvas = { ...canvas, revision: canvas.revision + 1, items: [source] }; return { ok: true, value: { canvas, item: source } } }
     return { ok: true, value: canvas }
   }) as unknown as Fetcher
@@ -36,6 +37,28 @@ function harness(sessionId = 'board-ui', items: CanvasItem[] = [source]) {
 }
 
 describe('scientific workflow entry points', () => {
+  it.each(['board-ui', 'session-ui'])('keeps keyboard focus in the illustration input after the tools menu closes: %s', async sessionId => {
+    const h = harness(sessionId)
+    const nativeInput = document.createElement('textarea')
+    document.body.appendChild(nativeInput)
+    h.actions.focus.mockImplementation(async () => { nativeInput.focus(); return 'filled' })
+    try {
+      await act(async () => { await h.model.refresh(); h.root.render(<CanvasView model={h.model} conversation={h.actions}/>) })
+      const menu = h.button('科研工具')
+      menu.focus()
+      await act(async () => menu.click())
+      await act(async () => h.button('关闭科研工具').click())
+      expect(document.activeElement).toBe(menu)
+      await act(async () => menu.click())
+      await act(async () => h.button('科研插图').click())
+      const target = sessionId === 'session-ui' ? nativeInput : h.node.querySelector('.sd-composer textarea')
+      expect(h.node.querySelector('[role=dialog]')).toBeNull()
+      expect(document.activeElement).toBe(target)
+      expect(h.node.querySelector('[role=status]')?.textContent).toContain('输入框')
+      expect(h.billable()).toHaveLength(0)
+      expect(h.actions.prompt).not.toHaveBeenCalled()
+    } finally { await h.cleanup(); nativeInput.remove() }
+  })
   it.each(['board-ui', 'session-ui'])('saves a style choice without generating or adding a second native composer: %s', async sessionId => {
     const h = harness(sessionId, [])
     try {
@@ -51,6 +74,22 @@ describe('scientific workflow entry points', () => {
       expect(h.billable()).toHaveLength(0); expect(h.actions.prompt).not.toHaveBeenCalled()
     } finally { await h.cleanup() }
   })
+  it.each(['board-ui', 'session-ui'])('persists a model switch on the standalone or conversation canvas without generating: %s', async sessionId => {
+    const h = harness(sessionId)
+    try {
+      const view = <CanvasView model={h.model} conversation={sessionId === 'session-ui' ? h.actions : undefined}/>
+      await act(async () => { await h.model.refresh(); h.root.render(view) })
+      const picker = () => h.node.querySelector<HTMLSelectElement>('select[aria-label="绘图模型"]')!
+      expect(picker().value).toBe('seedream55')
+      await act(async () => { picker().value = 'banana21'; picker().dispatchEvent(new Event('change', { bubbles: true })) })
+      expect(h.model.getSnapshot().canvas?.generationModel).toBe('banana21')
+      await act(async () => h.root.render(null))
+      await act(async () => { await h.model.refresh(); h.root.render(view) })
+      expect(picker().value).toBe('banana21')
+      expect(h.billable()).toHaveLength(0)
+      expect(h.actions.prompt).not.toHaveBeenCalled()
+    } finally { await h.cleanup() }
+  })
   it('takes an existing image to a split confirmation without spending on a menu click', async () => {
     const h = harness()
     try {
@@ -58,8 +97,8 @@ describe('scientific workflow entry points', () => {
       expect(h.node.textContent).toContain('选择当前画布的图片')
       await act(async () => h.node.querySelector<HTMLButtonElement>('.sd-source-list button')!.click())
       expect(h.node.querySelector('[aria-label="拆分图层"]')).not.toBeNull()
-      expect(h.node.textContent).toContain('按实际返回图片数计费')
-      expect(h.button('开始分层')).toBeTruthy()
+      expect(h.node.textContent).toContain('最高预留 182 积分，最多输出 30 张')
+      expect(h.button('开始分层').disabled).toBe(false)
       expect(h.billable()).toHaveLength(0)
     } finally { await h.cleanup() }
   })
@@ -68,6 +107,7 @@ describe('scientific workflow entry points', () => {
     try {
       await act(async () => { await h.model.refresh(); h.root.render(<CanvasView model={h.model} initialTool="text"/>) })
       expect(h.node.textContent).toContain('普通图片需要先分层识别')
+      expect(h.node.textContent).toContain('确认本次分层所需的 AI4Scholar 积分')
       await act(async () => h.node.querySelector<HTMLButtonElement>('.sd-source-list button')!.click())
       expect(h.node.textContent).toContain('先拆分并识别图中文字')
       expect(h.billable()).toHaveLength(0)
@@ -119,7 +159,7 @@ describe('scientific workflow entry points', () => {
   })
   it('regenerates a generated image in place and switches versions without billing', async () => {
     const v1: CanvasItem = { ...source, id: 'cccccccccccc', title: '雨林', prompt: '雨林剖面\n\n视觉风格参考：…', sourcePrompt: '雨林剖面', imported: false, superseded: true }
-    const v2: CanvasItem = { ...v1, id: 'dddddddddddd', versionOf: v1.id, superseded: false }
+    const v2: CanvasItem = { ...v1, id: 'dddddddddddd', versionOf: v1.id, superseded: false, model: 'gptimage', size: '4K', aspectRatio: '4:3', generationStyle: 'line-art' }
     const h = harness('board-ui', [v1, v2])
     try {
       await act(async () => { await h.model.refresh(); h.root.render(<CanvasView model={h.model} initialCompositionId={v2.id}/>) })
@@ -130,7 +170,7 @@ describe('scientific workflow entry points', () => {
       expect(h.billable()).toHaveLength(0)
       await act(async () => h.button('重新生成').click())
       const calls = h.billable(); expect(calls).toHaveLength(1)
-      expect(calls[0]![2]).toMatchObject({ prompt: '雨林剖面', replaces: v2.id, title: '雨林' })
+      expect(calls[0]![2]).toMatchObject({ prompt: '雨林剖面', replaces: v2.id, title: '雨林', model: 'gptimage', size: '4K', aspectRatio: '4:3', style: 'line-art' })
     } finally { await h.cleanup() }
   })
   it('offers no regenerate button for imported images', async () => {
@@ -144,13 +184,31 @@ describe('scientific workflow entry points', () => {
     const h = harness('board-ui', [])
     try {
       await act(async () => { await h.model.refresh(); h.root.render(<CanvasView model={h.model} initialTool="decompose"/>) })
-      const input = h.node.querySelector<HTMLInputElement>('input[type=file]')!
+      const input = h.node.querySelector<HTMLInputElement>('.sd-research-dialog input[type=file]')!
       const file = new File([new Uint8Array([137, 80, 78, 71])], 'local.png', { type: 'image/png' })
       Object.defineProperty(input, 'files', { value: [file] })
       await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(resolve => setTimeout(resolve, 20)) })
       expect(vi.mocked(h.fetcher).mock.calls.filter(([url]) => url.includes('/import-image'))).toHaveLength(1)
       expect(h.node.querySelector('[aria-label="拆分图层"]')).not.toBeNull()
       expect(h.billable()).toHaveLength(0)
+    } finally { await h.cleanup() }
+  })
+  it('uploads a local image from the canvas composer and queues it as a reference', async () => {
+    const h = harness('board-ui', [])
+    try {
+      await act(async () => { await h.model.refresh(); h.root.render(<CanvasView model={h.model}/>) })
+      const input = h.node.querySelector<HTMLInputElement>('.sd-composer input[type=file]')!
+      expect(input).not.toBeNull()
+      const file = new File([new Uint8Array([137, 80, 78, 71])], 'uploaded.png', { type: 'image/png' })
+      Object.defineProperty(input, 'files', { value: [file] })
+      await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(resolve => setTimeout(resolve, 20)) })
+      expect(vi.mocked(h.fetcher).mock.calls.filter(([url]) => url.includes('/import-image'))).toHaveLength(1)
+      expect(h.node.querySelector('.sd-context-refs')?.textContent).toContain('参考 · 参考图')
+      const area = h.node.querySelector<HTMLTextAreaElement>('.sd-composer textarea')!
+      await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(area, '根据这张图重新绘制'); area.dispatchEvent(new Event('input', { bubbles: true })) })
+      await act(async () => h.node.querySelector<HTMLFormElement>('.sd-composer')!.requestSubmit())
+      const calls = h.billable(); expect(calls).toHaveLength(1)
+      expect((calls[0]![2] as { images: string[] }).images).toEqual([`item:${source.id}`])
     } finally { await h.cleanup() }
   })
   it('leaves the selected style intact and keeps the picker open after a failed save', async () => {
