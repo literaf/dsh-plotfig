@@ -71,8 +71,8 @@ export function SizePicker({ options }: { options: ReturnType<typeof useDrawingO
 }
 /** Transparent-background output, a toggle beside the size picker. */
 export function TransparentToggle({ value, onChange }: { value: boolean; onChange(v: boolean): void }) {
-  return <button type="button" className="sd-chip sd-transparent-chip" aria-pressed={value} onClick={() => onChange(!value)} title="生成透明背景的 PNG，只保留主体，适合图标、器件和组图素材">
-    <span className="sd-checker" aria-hidden="true"/>透明背景
+  return <button type="button" className="sd-chip sd-transparent-chip" aria-label="透明背景" aria-pressed={value} onClick={() => onChange(!value)} title="透明背景：生成只保留主体的 PNG，适合图标、器件和组图素材">
+    <span className="sd-checker" aria-hidden="true"/><span className="sd-transparent-label">透明背景</span>
   </button>
 }
 /**
@@ -109,7 +109,7 @@ export function Composer({ value, onChange, onSubmit, onStop, onUpload, uploadin
     <div className="sd-composer-bar">
       <div className="sd-composer-tools">
         {onUpload ? <>
-          <button type="button" className="sd-chip sd-upload-button" disabled={uploadDisabled} onClick={() => input.current?.click()} title="上传 PNG 或 JPEG，加入当前画布并作为参考图">
+          <button type="button" className="sd-chip sd-upload-button" disabled={uploadDisabled} onClick={() => input.current?.click()} aria-label={uploading ? '上传中…' : '上传图片'} title="上传 PNG 或 JPEG，加入当前画布并作为参考图">
             <ImageIcon size={14}/><span>{uploading ? '上传中…' : '上传图片'}</span>
           </button>
           <input ref={input} className="sd-upload-input" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" hidden aria-label="上传图片" onChange={e => {

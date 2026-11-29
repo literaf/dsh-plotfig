@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1 — 2026-11-29
+
+- Keep the canvas assistant's drawing controls, model picker and send button on one row. Compact tool labels in narrow docks while retaining accessible names and hover hints.
+
 ## 0.7.0 — 2026-11-29
 
 ### Canvas assistant

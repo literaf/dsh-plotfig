@@ -6,7 +6,7 @@ import { CheckIcon, ChevronIcon } from './icons.js'
 
 export function ResearchStyleButton({ value, busy = false, open = false, onClick }: { value: GenerationStyle; busy?: boolean; open?: boolean; onClick(): void }) {
   return <button type="button" className="sd-chip sd-current-style" disabled={busy} onClick={onClick} aria-haspopup="dialog" aria-expanded={open} aria-label="选择生图风格" title={`生图风格：${styleName(value)}`}>
-    <span className="sd-style-dot"/>{busy ? '保存风格…' : value === 'auto' ? '风格' : styleName(value)}<ChevronIcon size={12}/>
+    <span className="sd-style-dot"/><span className="sd-current-style-label">{busy ? '保存风格…' : value === 'auto' ? '风格' : styleName(value)}</span><ChevronIcon size={12}/>
   </button>
 }
 

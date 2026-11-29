@@ -140,6 +140,24 @@ ${settingsStyles}
 .sd-assistant-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}.sd-assistant-actions .sd-button{font-size:12px}
 .sd-assistant-composer-wrap{flex:none;min-width:0;padding:8px 12px 10px}.sd-assistant-composer-wrap .sd-composer{border-radius:18px}.sd-assistant-composer-wrap .sd-composer textarea{font-size:13px;min-height:68px;padding:12px 14px 4px}.sd-assistant-composer-wrap .sd-composer-bar{align-items:flex-end;flex-wrap:wrap;padding:4px 9px 8px;gap:7px}.sd-assistant-composer-wrap .sd-composer-tools{flex-wrap:wrap}.sd-assistant-composer-wrap .sd-composer-submit{margin-left:auto}.sd-assistant-composer-wrap .sd-composer-tools .sd-chip{height:28px;font-size:11px}.sd-assistant-composer-wrap .sd-composer-keyboard{display:none}.sd-assistant-composer-wrap .sd-composer-footer{min-height:0}.sd-assistant-composer-wrap .sd-composer-hint{font-size:11px}
 .sd-assistant-home{min-height:0;background:transparent}.sd-assistant-home .sd-assistant-composer-wrap{padding:0}.sd-assistant-home .sd-composer textarea{min-height:60px;font-size:15px}.sd-assistant-home .sd-composer-keyboard{display:inline}.sd-assistant-home .sd-composer-tools .sd-chip{height:30px;font-size:12px}.sd-home-shortcuts>.sd-chip{margin-top:10px}
+/* Keep the dock's drawing controls and send action on one row. The home composer has more tools. */
+.sd-assistant:not(.sd-assistant-home) .sd-composer-bar{flex-wrap:nowrap;align-items:center;gap:6px}
+.sd-assistant:not(.sd-assistant-home) .sd-composer-tools{flex:0 0 auto;flex-wrap:nowrap}
+.sd-assistant:not(.sd-assistant-home) .sd-composer-submit{flex:1;min-width:0;justify-content:flex-end;gap:6px}
+.sd-assistant:not(.sd-assistant-home) .sd-model-picker{padding-inline:2px;gap:4px}
+.sd-assistant:not(.sd-assistant-home) .sd-composer-tools .sd-chip{padding-inline:7px;gap:5px}
+.sd-assistant:not(.sd-assistant-home) .sd-current-style{max-width:90px}
+.sd-assistant:not(.sd-assistant-home) .sd-current-style-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
+@container sdcomposer (max-width:430px){
+  .sd-assistant:not(.sd-assistant-home) .sd-transparent-label,.sd-assistant:not(.sd-assistant-home) .sd-size .sd-ratio-glyph{display:none}
+  .sd-assistant:not(.sd-assistant-home) .sd-composer-tools :is(.sd-upload-button,.sd-transparent-chip){width:28px;padding:0;justify-content:center}
+}
+@container sdcomposer (max-width:360px){
+  .sd-assistant:not(.sd-assistant-home) .sd-current-style-label,.sd-assistant:not(.sd-assistant-home) .sd-current-style>svg{display:none}
+  .sd-assistant:not(.sd-assistant-home) .sd-composer-tools .sd-current-style{width:28px;padding:0;justify-content:center}
+  .sd-assistant:not(.sd-assistant-home) .sd-current-style .sd-style-dot{width:12px;height:12px}
+  .sd-assistant:not(.sd-assistant-home) .sd-model-picker{font-size:11px}
+}
 ${assistantMotionStyles}
 @media(prefers-reduced-motion:reduce){.sd-assistant-messages{scroll-behavior:auto}}
 @media(prefers-reduced-motion:reduce){.sd-assistant *{animation:none!important;transition:none!important}.sd-header-button[data-running]{animation:none!important}}
