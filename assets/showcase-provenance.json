@@ -1,0 +1,66 @@
+{
+  "purpose": "Plugin introduction and README screenshots, plus existing generated style examples. The examples are concept illustrations, not validated scientific figures.",
+  "date": "2026-11-28",
+  "new_model_calls": 0,
+  "assets": [
+    {
+      "file": "docs/images/workspace-gallery.png",
+      "source": "User-provided PlotFig home screenshot",
+      "source_asset": "codex-clipboard-751605ee-abb0-41c4-bb0b-6d549d139eba.png",
+      "description": "PlotFig home composer and recent canvases with scientific illustrations and diagrams. Selected by the user as the plugin introduction's lead image.",
+      "sha256": "f1803e7979aed4382d45ae945ffd052e208ac968b2333fee7c1f596c465cc246",
+      "license": "User supplied for use in the project documentation.",
+      "transforms": "Copied unchanged."
+    },
+    {
+      "file": "docs/images/example-ecology.webp",
+      "title": "红树林潮间带剖面",
+      "source": "Seedream 5.5",
+      "source_asset": "ecology-textbook-mangrove",
+      "source_path": "generated/ecology-textbook-mangrove/result-1.png",
+      "source_sha256": "966c1835cb137a1434c1f6fa0206d0ff3e7da2876eb59766e4afb5fbdbbedeb8",
+      "sha256": "966c1835cb137a1434c1f6fa0206d0ff3e7da2876eb59766e4afb5fbdbbedeb8",
+      "license": "AI 生成样稿；未设置开放许可",
+      "transforms": "Existing library WebP preview copied unchanged."
+    },
+    {
+      "file": "docs/images/example-device.webp",
+      "title": "便携水质检测盒概念",
+      "source": "Seedream 5.5",
+      "source_asset": "isometric-device-water-sensor",
+      "source_path": "generated/isometric-device-water-sensor/result-1.png",
+      "source_sha256": "a23fabc6844c6f927161612b3acb5e80a0e3e650529c4bd5bcbe79fa9f20b810",
+      "sha256": "a23fabc6844c6f927161612b3acb5e80a0e3e650529c4bd5bcbe79fa9f20b810",
+      "license": "AI 生成样稿；未设置开放许可",
+      "transforms": "Existing library WebP preview copied unchanged."
+    },
+    {
+      "file": "docs/images/example-material.webp",
+      "title": "多孔纤维素海绵概念",
+      "source": "Seedream 5.5",
+      "source_asset": "translucent-material-porous-sponge",
+      "source_path": "generated/translucent-material-porous-sponge/result-1.png",
+      "source_sha256": "ee84c8d45c1216757888f9ade0466b93f1dc5cd2d1358e654b53f5ec154f2994",
+      "sha256": "ee84c8d45c1216757888f9ade0466b93f1dc5cd2d1358e654b53f5ec154f2994",
+      "license": "AI 生成样稿；未设置开放许可",
+      "transforms": "Existing library WebP preview copied unchanged."
+    },
+    {
+      "file": "docs/images/example-greenhouse.webp",
+      "title": "太阳能温室科普插图",
+      "source": "Seedream 5.5",
+      "source_asset": "editorial-ink-solar-greenhouse",
+      "source_path": "generated/editorial-ink-solar-greenhouse/result-1.png",
+      "source_sha256": "2c0b8d1c16b20753855c588edde8717b7883575259390ad82b169739b971389b",
+      "sha256": "2c0b8d1c16b20753855c588edde8717b7883575259390ad82b169739b971389b",
+      "license": "AI 生成样稿；未设置开放许可",
+      "transforms": "Existing library WebP preview copied unchanged."
+    },
+    {
+      "file": "docs/images/workspace-dark.png",
+      "source": "PlotFig local UI fixture screenshot",
+      "description": "Dark canvas and assistant, rendered from the plugin components with a local editable diagram. Assistant text is demonstration data.",
+      "license": "Project documentation screenshot."
+    }
+  ]
+}

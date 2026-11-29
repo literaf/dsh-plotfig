@@ -1,3 +1,5 @@
+import { AccountController, createAccountRequest } from '../account/client.js'
+import { ROUTE } from '../shared/types.js'
 import type { ComponentType } from 'react'
 import { useEffect, useSyncExternalStore } from 'react'
 import type { ClientContext, SessionId } from '@deepseek-ai/dsh-client-runtime/client'
@@ -33,6 +35,10 @@ interface TabRegistry { register(definition: { id: string; kind: string; keepMou
 interface TabBodyProps { sessionId: string; useTabInfo(): { tab: { visible: boolean } } }
 export function apply(ctx: ClientContext): void {
   const controller = new Controller(() => resolveCredentialsPort({ connection: ctx.get('connection'), remoteCredentials: ctx.get('remote.credentials') }))
+  const account = new AccountController(state => controller.setAccount(state), createAccountRequest(`${ROUTE}/account`), () => { void controller.attach() })
+  controller.account = account
+  account.watch()
+  ctx.effect(() => () => account.dispose(), 'ai4scholar: shared login state')
   ctx.inject(['remote.pluginManager', 'remoteAccess'], child => {
     const manager = child.get('remote.pluginManager' as never) as PluginUpdateManager | undefined
     const access = child.get('remoteAccess' as never) as { whenAccess(action: string, setup: () => () => void): void } | undefined
@@ -65,7 +71,7 @@ export function apply(ctx: ClientContext): void {
   const Config = ({ view = 'page' }: { view?: 'summary' | 'page' }) => {
     const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot)
     return <div className="sd" style={{ height: 'auto', overflow: 'visible' }}>{view === 'summary'
-      ? <p style={{ margin: 0, color: 'var(--sd-muted)', fontSize: 12 }}>AI4Scholar API Key · {keyStatus(state)}</p>
+      ? <p style={{ margin: 0, color: 'var(--sd-muted)', fontSize: 12 }}>Ai4Scholar · {keyStatus(state)}</p>
       : <Settings controller={controller}/>}</div>
   }
   slots.inject('plugins.bundle.config', () => slots.register({ name: 'plugins.bundle.config', key: 'dsh-plotfig' }, Config))

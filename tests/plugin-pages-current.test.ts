@@ -13,7 +13,15 @@ type Entry = { options: { key?: string; id?: string }; component: ComponentType<
 type Registry = { register(options: object, component: () => null): () => void; entries(name: string): Entry[] }
 function client(path: string, require: (id: string) => unknown): Record<string, unknown> {
   let factory: ((require: (id: string) => unknown) => Record<string, unknown>) | undefined
-  new Function('window', readFileSync(path, 'utf8'))({ __ModuleLoader__: { load(entry: { factory: typeof factory }) { factory = entry.factory } } })
+  const host = window as Window & { __ModuleLoader__?: { load(entry: { factory: typeof factory }): void } }
+  const previous = host.__ModuleLoader__
+  host.__ModuleLoader__ = { load(entry) { factory = entry.factory } }
+  // The bundle closes over window; keep the real DOM event/lifecycle APIs available.
+  try { new Function('window', readFileSync(path, 'utf8'))(window) }
+  finally {
+    if (previous) host.__ModuleLoader__ = previous
+    else delete host.__ModuleLoader__
+  }
   if (!factory) throw new Error('Missing client factory')
   return factory(require)
 }
@@ -61,11 +69,11 @@ describe.skipIf(!compatRoot)('native pages in the current published Harness', ()
       expect(inputs).toHaveLength(3); expect(new Set(inputs.map(x => x.id)).size).toBe(3)
       expect(container.querySelectorAll('.sd-settings-heading a[href="https://ai4scholar.net/?src=dsh_plotfig"]')).toHaveLength(3)
       expect(container.querySelectorAll('input[role="switch"]:disabled:not(:checked)')).toHaveLength(3)
-      expect(container.querySelectorAll('[role="alert"]')).toHaveLength(3)
+      expect(container.querySelectorAll('.sd-alert[role="alert"]')).toHaveLength(3)
       expect(container.textContent).toContain('fixture host unavailable')
       await act(async () => { root.render(createElement(pages[0]!.component, { view: 'summary' })) })
       expect(container.querySelectorAll('input')).toHaveLength(0)
-      expect(container.textContent).toContain('AI4Scholar API Key · 配置暂不可用')
+      expect(container.textContent).toContain('Ai4Scholar · 配置暂不可用')
       await act(async () => { root.unmount() }); await fiber.dispose()
       for (const name of Object.keys(children)) expect(slots.entries(name)).toHaveLength(0)
       expect(document.querySelector('style[data-plugin="dsh-plotfig"]')).toBeNull()

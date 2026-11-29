@@ -2,7 +2,9 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createHash } from 'node:crypto'
 import { AI4ScholarClient } from '../src/ai4scholar.js'
+import type { ImageResult } from '../src/ai4scholar.js'
 import { CanvasStore } from '../src/store.js'
 import { Seedream } from '../src/service.js'
 import { Preferences } from '../src/preferences.js'
@@ -95,6 +97,184 @@ describe('decomposition contract and persistence', () => {
     await vi.waitFor(() => expect(service.pending('s')).toHaveLength(1))
     control.abort(); finish(); await running
     expect((await store.get('s')).compositions).toHaveLength(1); expect(service.pending('s')).toEqual([])
+  })
+})
+function deferred<T>() {
+  let resolve!: (value: T) => void, reject!: (error: Error) => void
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
+}
+describe('layer task lifecycle coordination', () => {
+  const result: ImageResult = { images: [{ bytes: png(1000, 800), width: 1000, height: 800, mime: 'image/png', layer: { zIndex: 0 } }], warnings: [] }
+  async function setup() {
+    const fetch = vi.fn<typeof globalThis.fetch>(), store = new CanvasStore(root)
+    const api = new AI4ScholarClient({ apiKey: async () => 'sk-user-fixture', timeoutMs: 1000, userAgent: 't', fetch })
+    const service = new Seedream(api, store), poll = deferred<ImageResult>()
+    const wait = vi.spyOn(api, 'waitForLayers').mockImplementation(() => poll.promise)
+    const submit = vi.spyOn(api, 'submitLayers').mockResolvedValue(undefined)
+    const { items: [source] } = await store.add('s', result.images, meta)
+    const input = parseDecompose({ image: `item:${source!.id}`, requestId: '14354ec4-f815-4070-841d-8d21f0973a5a', quotedCredits: 41 }, false)
+    const fingerprint = createHash('sha256').update(JSON.stringify([source!.id, input.prompt, input.maxImages, input.size, input.watermark])).digest('hex')
+    const job = { id: input.requestId!, sourceId: source!.id, startedAt: 'now', fingerprint, error: '取回已停止' }
+    const canvas = await store.setLayerTask('s', job)
+    const h = createHandlers(service, new Preferences(join(root, 'prefs.json'), { size: '2K', watermark: false }), status)
+    return { store, service, poll, wait, submit, fetch, job, canvas, h, input }
+  }
+  const get = () => new Request('http://local/api/seedream/canvas?session=s&resumeLayer=14354ec4-f815-4070-841d-8d21f0973a5a')
+  const remove = (revision: number) => new Request(`http://local/api/seedream/canvas?session=s&revision=${revision}`, { method: 'DELETE' })
+  async function settled(service: Seedream) { await vi.waitFor(() => expect(service.pending('s')).toEqual([])) }
+
+  it('protects a resumed stopped record, polls once and saves a late result without submitting again', async () => {
+    const { service, store, poll, wait, submit, h, canvas, job } = await setup()
+    const replies = await Promise.all([h.canvas(get()), h.canvas(get()), h.canvas(get())])
+    for (const reply of replies) expect((await reply.json()).value.pending).toHaveLength(1)
+    expect(wait).toHaveBeenCalledExactlyOnceWith(job.id)
+    expect((await h.canvas(request('canvas', { dismissLayerTask: job.id }, 'PATCH'))).status).toBe(400)
+    expect((await h.canvas(remove(canvas.revision))).status).toBe(409)
+    poll.resolve(result); await settled(service)
+    expect((await store.get('s')).compositions).toHaveLength(1)
+    const fresh = await service.resumeLayerTasks(canvas, job.id)
+    expect(fresh.layerTasks).toEqual([]); expect(fresh.pending).toEqual([])
+    expect(wait).toHaveBeenCalledTimes(1); expect(submit).not.toHaveBeenCalled()
+  })
+
+  it('finishes dismissal before a concurrent retry reads, and ignores the old snapshot afterwards', async () => {
+    const { store, service, wait, submit, job, canvas, h } = await setup()
+    const entered = deferred<void>(), release = deferred<void>(), set = store.setLayerTask.bind(store)
+    vi.spyOn(store, 'setLayerTask').mockImplementationOnce(async (...args) => { entered.resolve(); await release.promise; return set(...args) })
+    const dismissing = h.canvas(request('canvas', { dismissLayerTask: job.id }, 'PATCH'))
+    await entered.promise
+    const retrying = h.canvas(get())
+    try { expect(service.pending('s')).toEqual([]) }
+    finally { release.resolve() }
+    expect((await dismissing).status).toBe(200)
+    const reply = await (await retrying).json()
+    expect(reply.value.layerTasks).toEqual([]); expect(reply.value.pending).toEqual([])
+    await service.resumeLayerTasks(canvas, job.id)
+    expect(wait).not.toHaveBeenCalled(); expect(submit).not.toHaveBeenCalled()
+  })
+
+  it('serializes deletion with queued retries and cannot recover a stale snapshot into a fresh canvas', async () => {
+    const { store, service, wait, submit, h, canvas, job } = await setup()
+    const entered = deferred<void>(), release = deferred<void>(), removeCanvas = store.removeCanvas.bind(store)
+    vi.spyOn(store, 'removeCanvas').mockImplementationOnce(async (...args) => { entered.resolve(); await release.promise; return removeCanvas(...args) })
+    const deleting = h.canvas(remove(canvas.revision))
+    await entered.promise
+    const retrying = h.canvas(get())
+    release.resolve()
+    expect((await deleting).status).toBe(200)
+    const reply = await (await retrying).json()
+    expect(reply.value.items).toEqual([]); expect(reply.value.pending).toEqual([])
+    expect(reply.value.layerTasks).toBeUndefined()
+    await store.add('s', result.images, meta)
+    const fresh = await service.resumeLayerTasks(canvas, job.id)
+    expect(fresh.items).toHaveLength(1); expect(fresh.layerTasks).toBeUndefined()
+    expect(wait).not.toHaveBeenCalled(); expect(submit).not.toHaveBeenCalled()
+  })
+
+  it('does not start recovery when deletion begins during the snapshot read', async () => {
+    const { store, service, wait, h, canvas } = await setup()
+    const entered = deferred<void>(), release = deferred<void>(), read = store.get.bind(store)
+    vi.spyOn(store, 'get').mockImplementationOnce(async id => { const snapshot = await read(id); entered.resolve(); await release.promise; return snapshot })
+    const retrying = h.canvas(get())
+    await entered.promise
+    const deleting = h.canvas(remove(canvas.revision))
+    release.resolve()
+    expect((await retrying).status).toBe(200)
+    expect((await deleting).status).toBe(200)
+    expect(service.pending('s')).toEqual([]); expect(wait).not.toHaveBeenCalled()
+    expect((await store.get('s')).items).toEqual([])
+  })
+
+  it('holds result persistence behind an in-progress snapshot read instead of polling a completed task again', async () => {
+    const { service, store, poll, wait, job } = await setup()
+    await service.resumeLayerTasks('s', job.id)
+    const entered = deferred<void>(), release = deferred<void>(), read = store.get.bind(store)
+    vi.spyOn(store, 'get').mockImplementationOnce(async id => { const snapshot = await read(id); entered.resolve(); await release.promise; return snapshot })
+    const snapshot = service.resumeLayerTasks('s', job.id)
+    await entered.promise
+    poll.resolve(result)
+    release.resolve()
+    expect((await snapshot).pending).toHaveLength(1)
+    await settled(service)
+    expect((await service.resumeLayerTasks('s', job.id)).layerTasks).toEqual([])
+    expect(wait).toHaveBeenCalledTimes(1)
+    expect((await store.get('s')).compositions).toHaveLength(1)
+  })
+
+  it.each(['dismissed', 'deleted', 'completed'] as const)('never upserts a %s task after a late import fails', async state => {
+    const { service, store, poll, wait, job } = await setup()
+    await service.resumeLayerTasks('s', job.id)
+    // Simulate a separate store writer; normal service calls forbid removal while active.
+    if (state === 'dismissed') await store.setLayerTask('s', job, true)
+    else if (state === 'deleted') await store.removeCanvas('s', (await store.get('s')).revision)
+    else await store.addDecomposition('s', job.sourceId, result.images, [], job.id)
+    const before = await store.get('s')
+    if (state === 'completed') poll.resolve(result) // addDecomposition now rejects the duplicate.
+    else poll.reject(new Error('late failure'))
+    await settled(service)
+    const after = await store.get('s')
+    expect(after.revision).toBe(before.revision)
+    expect(after.items).toEqual(before.items); expect(after.layerTasks ?? []).toEqual([])
+    expect(after.compositions).toEqual(before.compositions)
+    expect(wait).toHaveBeenCalledTimes(1)
+    if (state === 'deleted') await expect(readFile(join(root, 's', 'canvas.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('unlocks after poll and dismissal failures and lets the stopped record be removed', async () => {
+    const { service, store, poll, wait, job, h } = await setup()
+    await service.resumeLayerTasks('s', job.id)
+    poll.reject(new Error('offline')); await settled(service)
+    expect((await store.get('s')).layerTasks?.[0]?.error).toBe('offline')
+    await service.resumeLayerTasks('s')
+    expect(wait).toHaveBeenCalledTimes(1) // Failed polling needs an explicit retry.
+    vi.spyOn(store, 'setLayerTask').mockRejectedValueOnce(new Error('disk full'))
+    expect((await h.canvas(request('canvas', { dismissLayerTask: job.id }, 'PATCH'))).status).toBe(400)
+    expect((await h.canvas(request('canvas', { dismissLayerTask: job.id }, 'PATCH'))).status).toBe(200)
+    expect((await store.get('s')).layerTasks).toEqual([])
+  })
+
+  it('unlocks deletion and recovery after disk read or removal failures', async () => {
+    const { service, store, poll, wait, h, canvas, job } = await setup()
+    vi.spyOn(store, 'get').mockRejectedValueOnce(new Error('read failed'))
+    expect((await h.canvas(get())).status).toBe(400)
+    vi.spyOn(store, 'removeCanvas').mockRejectedValueOnce(new Error('disk busy'))
+    expect((await h.canvas(remove(canvas.revision))).status).toBe(400)
+    expect((await h.canvas(get())).status).toBe(200)
+    expect(wait).toHaveBeenCalledExactlyOnceWith(job.id)
+    poll.resolve(result); await settled(service)
+    expect((await store.get('s')).compositions).toHaveLength(1)
+  })
+
+  it.each([false, true])('reserves one request id across concurrent decomposition and recovery (saved: %s)', async saved => {
+    const { service, store, poll, submit, wait, input, job } = await setup()
+    if (!saved) await store.setLayerTask('s', job, true)
+    const entered = deferred<void>(), release = deferred<void>(), resolve = service.resolve.bind(service)
+    vi.spyOn(service, 'resolve').mockImplementationOnce(async (...args) => { entered.resolve(); await release.promise; return resolve(...args) })
+    const running = service.decompose('s', input, new AbortController().signal)
+    await entered.promise
+    const duplicate = expect(service.decompose('s', input, new AbortController().signal)).rejects.toThrow('正在进行')
+    const recovery = service.resumeLayerTasks('s', job.id)
+    release.resolve(); await duplicate; await recovery
+    await vi.waitFor(() => expect(wait).toHaveBeenCalledTimes(1))
+    expect(submit).toHaveBeenCalledTimes(saved ? 0 : 1)
+    poll.resolve(result); const first = await running
+    const repeated = await service.decompose('s', input, new AbortController().signal)
+    expect(repeated.composition.id).toBe(first.composition.id)
+    expect(submit).toHaveBeenCalledTimes(saved ? 0 : 1); expect(wait).toHaveBeenCalledTimes(1)
+  })
+
+  it('cannot dismiss a paid task while decomposition is preparing to retrieve it', async () => {
+    const { service, poll, submit, wait, input, job } = await setup()
+    const entered = deferred<void>(), release = deferred<void>(), resolve = service.resolve.bind(service)
+    vi.spyOn(service, 'resolve').mockImplementationOnce(async (...args) => { entered.resolve(); await release.promise; return resolve(...args) })
+    const running = service.decompose('s', input, new AbortController().signal)
+    await entered.promise
+    const dismissing = expect(service.dismissLayerTask('s', job.id)).rejects.toThrow('已停止')
+    release.resolve(); await dismissing
+    expect(wait).toHaveBeenCalledTimes(1); expect(submit).not.toHaveBeenCalled()
+    poll.resolve(result); await running
+    expect(service.pending('s')).toEqual([])
   })
 })
 describe('edit route boundaries', () => {

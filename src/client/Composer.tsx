@@ -7,9 +7,9 @@ import { CheckIcon, ChevronIcon, CloseIcon, ImageIcon, SendIcon, StopIcon } from
 
 /** '' means the default size from settings; otherwise a tier or one of RATIOS' WxH. */
 type SizeChoice = string
-export function useDrawingOptions(model: DrawingModel, preferredSize?: string) {
-  const [chosenSize, setSize] = useState(''), [chosenRatio, setRatio] = useState<DrawingRatio>('auto')
-  const [wantsTransparent, setTransparent] = useState(false)
+export function useDrawingOptions(model: DrawingModel, preferredSize?: string, initial?: { size?: string; aspectRatio?: DrawingRatio; transparent?: boolean }) {
+  const [chosenSize, setSize] = useState(initial?.size ?? ''), [chosenRatio, setRatio] = useState<DrawingRatio>(initial?.aspectRatio ?? 'auto')
+  const [wantsTransparent, setTransparent] = useState(initial?.transparent ?? false)
   const native = model === MODEL
   const fallback = native ? preferredSize || '2K' : defaultModelSize(model, preferredSize)
   const size = modelSizes(model).includes(chosenSize) || (native && RATIOS.some(r => r.size === chosenSize)) ? chosenSize : ''
@@ -80,13 +80,16 @@ export function TransparentToggle({ value, onChange }: { value: boolean; onChang
  * line, IME composition respected), and turns its send button into a stop
  * button while this view waits on a request.
  */
-export function Composer({ value, onChange, onSubmit, onStop, onUpload, uploading, waiting, placeholder, autoFocus, children, context, onClearContext, hint, disabled, modelPicker }: {
+export function Composer({ value, onChange, onSubmit, onStop, onUpload, uploading, waiting, placeholder, autoFocus, children, context, onClearContext, hint, disabled, modelPicker, actionLabel = '生成', inputLabel = '图片描述', footer }: {
   value: string; onChange(v: string): void; onSubmit(): void; onStop?: (() => void) | undefined
   /** Import a local PNG/JPEG and make it available to the current canvas. */
   onUpload?: ((file: File) => void | Promise<void>) | undefined; uploading?: boolean | undefined
   waiting?: boolean; placeholder: string; autoFocus?: boolean; children?: ReactNode
   /** A chip above the text naming what the prompt applies to (e.g. the image being edited). */
   context?: ReactNode; onClearContext?: (() => void) | undefined; hint?: string | undefined; modelPicker: ReactNode
+  footer?: ReactNode
+  actionLabel?: string
+  inputLabel?: string
   disabled?: boolean | undefined
 }) {
   const area = useRef<HTMLTextAreaElement>(null)
@@ -101,7 +104,7 @@ export function Composer({ value, onChange, onSubmit, onStop, onUpload, uploadin
   const input = useRef<HTMLInputElement>(null)
   return <div className="sd-composer-shell"><form className="sd-composer" data-focus-within onSubmit={e => { e.preventDefault(); if (ready) onSubmit() }}>
     {context ? <div className="sd-composer-context">{context}{onClearContext ? <button type="button" className="sd-icon-button sd-icon-small" onClick={onClearContext} aria-label="取消"><CloseIcon size={12}/></button> : null}</div> : null}
-    <textarea ref={area} rows={2} aria-label="图片描述" placeholder={placeholder} value={value} onChange={e => onChange(e.target.value)}
+    <textarea ref={area} rows={2} aria-label={inputLabel} placeholder={placeholder} value={value} onChange={e => onChange(e.target.value)}
       onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (ready) onSubmit() } }}/>
     <div className="sd-composer-bar">
       <div className="sd-composer-tools">
@@ -120,11 +123,12 @@ export function Composer({ value, onChange, onSubmit, onStop, onUpload, uploadin
       <div className="sd-composer-submit">{modelPicker}
       {waiting && onStop && !ready
         ? <button type="button" className="sd-send sd-send-stop" onClick={onStop} title="停止等待（已发出的请求仍可能计费）" aria-label="停止等待"><StopIcon size={14}/></button>
-        : <button type="submit" className="sd-send" disabled={!ready} title="生成（Enter）" aria-label="生成"><SendIcon size={16}/></button>}
+        : <button type="submit" className="sd-send" disabled={!ready} title={`${actionLabel}（Enter）`} aria-label={actionLabel}><SendIcon size={16}/></button>}
       </div>
     </div>
   </form><div className="sd-composer-footer">
+    {footer}
     {hint ? <span className="sd-composer-hint">{hint}</span> : null}
-    <span className="sd-composer-keyboard">Enter 生成 · Shift + Enter 换行</span>
+    <span className="sd-composer-keyboard">Enter {actionLabel} · Shift + Enter 换行</span>
   </div></div>
 }

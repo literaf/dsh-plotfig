@@ -8,7 +8,7 @@ import { Controller } from '../src/client/controller.js'
 import type { Fetcher } from '../src/client/controller.js'
 
 vi.mock('../src/client/Canvas.js', () => ({ CanvasView: () => <div data-saved-canvas>本地画布编辑器</div> }))
-beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true))
+beforeEach(() => { localStorage.clear(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true) })
 afterEach(() => vi.unstubAllGlobals())
 it('saves the key from the form and offers connection testing and removal for the configured key', async () => {
   let configured = false
@@ -33,13 +33,13 @@ it('saves the key from the form and offers connection testing and removal for th
     await act(async () => Simulate.submit(form))
     expect(port.set).toHaveBeenCalledExactlyOnceWith('AI4SCHOLAR_API_KEY', 'sk-user-fixture')
     expect(field.value).toBe('')
-    expect(node.querySelector('.sd-key-status')?.textContent).toBe('已配置')
+    expect(node.querySelector('.sd-key-status')?.textContent).toBe('已配置 API Key')
     const buttons = [...node.querySelectorAll<HTMLButtonElement>('.sd-settings-actions button')]
     await act(async () => buttons.find(b => b.textContent === '测试连接')!.click())
     expect(node.querySelector('[role="status"]')?.textContent).toBe('连接成功')
     await act(async () => buttons.find(b => b.textContent === '移除密钥')!.click())
     expect(port.unset).toHaveBeenCalledExactlyOnceWith('AI4SCHOLAR_API_KEY')
-    expect(node.querySelector('.sd-key-status')?.textContent).toBe('未配置')
+    expect(node.querySelector('.sd-key-status')?.textContent).toBe('未登录')
     expect(node.querySelector('.sd-settings-actions')).toBeNull()
   } finally { await act(async () => root.unmount()); controller.dispose() }
 })
@@ -73,9 +73,9 @@ describe('saved canvas access without model credentials', () => {
       expect(homeLink.target).toBe('_blank')
       expect(homeLink.relList.contains('noopener')).toBe(true)
       expect(homeLink.relList.contains('noreferrer')).toBe(true)
-      expect(node.querySelector('.sd-key-status')?.textContent).toBe('未配置')
+      expect(node.querySelector('.sd-key-status')?.textContent).toBe('未登录')
       expect(node.querySelector('.sd-settings-actions')).toBeNull()
-      const billing = node.querySelector('details')!
+      const billing = node.querySelector<HTMLDetailsElement>('.sd-settings-footer details')!
       expect(billing.open).toBe(false)
       billing.querySelector('summary')!.click()
       expect(billing.open).toBe(true)
@@ -116,7 +116,7 @@ describe('saved canvas access without model credentials', () => {
 })
 
 describe('home generation entry', () => {
-  function setup(failStyle = false) {
+  function setup(failSubmit = false) {
     const saved = new Map<string, object>()
     const catalog = { version: '0.1.0', configured: true, keyRef: 'AI4SCHOLAR_API_KEY', model: 'seedream', defaultSize: '2K', watermark: false, canvases: [] }
     const fetcher = vi.fn(async (path: string, _signal: AbortSignal, data?: unknown, method?: string) => {
@@ -124,12 +124,18 @@ describe('home generation entry', () => {
       const sessionId = new URL(path, 'http://local').searchParams.get('session')!
       const canvas = { sessionId, revision: 1, items: [], createdAt: 'now', updatedAt: 'now', ...saved.get(sessionId) }
       if (method === 'PATCH') {
-        if (failStyle) return { ok: false, error: '风格未保存' }
+        if (failSubmit) return { ok: false, error: '提交失败' }
         const updated = { ...canvas, ...(data as object) }
         saved.set(sessionId, updated)
         return { ok: true, value: updated }
       }
-      if (path.includes('/generate?')) return { ok: false, error: '模拟请求失败' }
+      if (path.includes('/assistant/chat?')) {
+        if (failSubmit) return { ok: false, error: '提交失败' }
+        const input = data as { requestId: string; message: string }
+        const updated = { ...canvas, revision: 2, assistant: { messages: [{ id: input.requestId, role: 'user', text: input.message, createdAt: 'now' }, { id: input.requestId + '-reply', role: 'assistant', text: '已接收任务', status: 'done', createdAt: 'now' }] } }
+        saved.set(sessionId, updated)
+        return { ok: true, value: updated }
+      }
       return { ok: true, value: canvas }
     }) as unknown as Fetcher
     const controller = new Controller(() => { throw new Error('No key access expected') }, fetcher)
@@ -145,93 +151,87 @@ describe('home generation entry', () => {
     const cleanup = async () => { await act(async () => root.unmount()); controller.dispose(); node.remove() }
     return { fetcher, node, render, type, pick, cleanup }
   }
-  it('takes the scientific illustration shortcut to the existing draft and explains how to generate', async () => {
+  it('focuses the existing assistant draft without submitting a paid request', async () => {
     const h = setup()
     try {
-      await h.render()
-      await h.type('保留这份实验流程图描述')
-      const shortcut = h.node.querySelector<HTMLButtonElement>('[aria-label="科研插图"]')!
-      shortcut.focus()
-      await act(async () => shortcut.click())
-      const input = h.node.querySelector('textarea')!
-      expect(document.activeElement).toBe(input)
-      expect(input.value).toBe('保留这份实验流程图描述')
-      expect(h.node.querySelector('[role=status]')?.textContent).toContain('生成')
-      expect(vi.mocked(h.fetcher).mock.calls.every(([url]) => url === '/api/seedream')).toBe(true)
+      await h.render(); await h.type('保留这份实验流程图描述')
+      await act(async () => h.node.querySelector<HTMLButtonElement>('[aria-label="科研插图"]')!.click())
+      expect(document.activeElement).toBe(h.node.querySelector('textarea'))
+      expect(h.node.querySelector('textarea')!.value).toBe('保留这份实验流程图描述')
+      expect(vi.mocked(h.fetcher).mock.calls.filter(([, , data]) => data !== undefined)).toEqual([])
     } finally { await h.cleanup() }
   })
-  it('keeps style selection local and submits a new canvas only once with the selected settings', async () => {
+  it('continues the home conversation on the right with one submission and the same canvas identity', async () => {
     const h = setup()
     try {
-      await h.render()
-      expect(h.node.querySelector('.sd-home-input .sd-composer')).not.toBeNull()
-      expect(h.node.querySelector('.sd-style-grid')).toBeNull()
-      expect(h.node.querySelectorAll('.sd-home-shortcuts button')).toHaveLength(6)
-      await h.type('绘制 A → B 的信号通路')
-      await h.pick()
-      expect(h.node.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe('绘制 A → B 的信号通路')
-      expect(h.node.querySelector('.sd-style-grid')).toBeNull()
-      expect(vi.mocked(h.fetcher).mock.calls.every(([url]) => url === '/api/seedream')).toBe(true)
-      await act(async () => {
-        const form = h.node.querySelector('form')!
-        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-      })
-      const calls = vi.mocked(h.fetcher).mock.calls
-      const generated = calls.filter(([url]) => url.includes('/generate?'))
-      expect(generated).toHaveLength(1)
-      expect(generated[0]![2]).toMatchObject({ prompt: '绘制 A → B 的信号通路', style: 'line-art' })
-      const saved = calls.find(([, , , method]) => method === 'PATCH')!
-      expect(saved[2]).toEqual({ generationStyle: 'line-art', generationModel: 'seedream55' })
-      expect(saved[0].split('?')[1]).toBe(generated[0]![0].split('?')[1])
+      await h.render(); await h.type('绘制 A → B 的信号通路'); await h.pick()
+      expect(h.node.querySelector('.sd-workspace-assistant')).toBeNull()
+      await act(async () => { const form = h.node.querySelector('form')!; Simulate.submit(form); Simulate.submit(form) })
+      const calls = vi.mocked(h.fetcher).mock.calls.filter(([url]) => url.includes('/assistant/chat?'))
+      expect(calls).toHaveLength(1)
+      expect(calls[0]![2]).toMatchObject({ requestId: expect.any(String), message: '绘制 A → B 的信号通路', options: { style: 'line-art' } })
       expect(h.node.querySelector('[data-saved-canvas]')).not.toBeNull()
-      // Failure does not retry, and returning home recovers the original draft.
-      await act(async () => h.node.querySelector<HTMLButtonElement>('[aria-label="返回首页"]')!.click())
-      expect(h.node.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe('绘制 A → B 的信号通路')
-      expect(vi.mocked(h.fetcher).mock.calls.filter(([url]) => url.includes('/generate?'))).toHaveLength(1)
+      expect(h.node.querySelector('.sd-workspace-assistant')?.textContent).toContain('绘制 A → B 的信号通路')
+      expect(h.node.querySelectorAll('textarea')).toHaveLength(1)
+      expect(h.node.querySelector<HTMLButtonElement>('[aria-label="发送"]')).not.toBeNull()
+      await h.type('下一步调整配色')
+      const draft = h.node.querySelector('textarea')!
+      const panel = h.node.querySelector<HTMLElement>('.sd-workspace-assistant')!
+      const toggle = h.node.querySelector<HTMLButtonElement>('.sd-assistant-launch')!
+      const modelReads = () => vi.mocked(h.fetcher).mock.calls.filter(([url]) => url.endsWith('/assistant/models')).length
+      const readsBeforeClose = modelReads()
+      draft.focus()
+      await act(async () => h.node.querySelector<HTMLButtonElement>('[aria-label="关闭助手"]')!.click())
+      expect(panel.inert).toBe(true)
+      expect(panel.getAttribute('aria-hidden')).toBe('true')
+      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+      expect(document.activeElement).toBe(toggle)
+      expect(h.node.querySelector('textarea')).toBe(draft)
+      await act(async () => toggle.click())
+      expect(panel.inert).toBe(false)
+      expect(panel.getAttribute('aria-hidden')).toBe('false')
+      expect(toggle.getAttribute('aria-expanded')).toBe('true')
+      expect(draft.value).toBe('下一步调整配色')
+      // Rapid reversals must not let a delayed unmount hide a reopened dock.
+      await act(async () => toggle.click())
+      await act(async () => toggle.click())
+      expect(panel.inert).toBe(false)
+      expect(h.node.querySelector('textarea')).toBe(draft)
+      expect(modelReads()).toBe(readsBeforeClose)
+      expect(h.node.textContent).toContain('已接收任务')
+      expect(vi.mocked(h.fetcher).mock.calls.filter(([url]) => url.includes('/assistant/chat?'))).toHaveLength(1)
     } finally { await h.cleanup() }
   })
-  it('keeps model selection in the draft and sends the chosen resolution and ratio once', async () => {
+  it('keeps drawing model, resolution and ratio when the input moves into the dock', async () => {
     const h = setup()
     try {
-      await h.render()
+      await h.render(); await h.type('同一份描述')
       const selector = () => h.node.querySelector<HTMLSelectElement>('select[aria-label="绘图模型"]')!
-      expect(h.node.querySelector('.sd-title .sd-brand')).toBeNull()
-      expect(h.node.querySelector('.sd-composer-footer')?.textContent).toBe('Enter 生成 · Shift + Enter 换行')
-      expect(selector().value).toBe('seedream55')
-      expect(selector().options).toHaveLength(9)
-      await h.type('同一份描述')
-      await act(async () => h.node.querySelector<HTMLButtonElement>('.sd-transparent-chip')!.click())
-      const select = async (value: string) => act(async () => { selector().value = value; selector().dispatchEvent(new Event('change', { bubbles: true })) })
-      const openSize = async () => act(async () => h.node.querySelector<HTMLButtonElement>('[title="尺寸与比例"]')!.click())
-      const choice = (name: string) => Array.from(h.node.querySelectorAll<HTMLButtonElement>('[role=menuitemradio]')).find(b => b.textContent === name)
-      await select('bananalite')
-      expect(h.node.querySelector('.sd-transparent-chip')).toBeNull()
-      await openSize()
-      expect(choice('1K')).toBeDefined(); expect(choice('2K')).toBeUndefined()
-      await act(async () => choice('1K')!.click())
-      await select('gpt26flare')
-      await openSize(); await act(async () => choice('4K')!.click())
-      await openSize(); await act(async () => choice('16:9')!.click())
-      expect(h.node.querySelector('textarea')!.value).toBe('同一份描述')
-      expect(vi.mocked(h.fetcher).mock.calls.every(([url]) => url === '/api/seedream')).toBe(true)
-      await act(async () => h.node.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-      const calls = vi.mocked(h.fetcher).mock.calls
-      expect(calls.find(([, , , method]) => method === 'PATCH')?.[2]).toEqual({ generationModel: 'gpt26flare', generationStyle: 'auto' })
-      expect(calls.filter(([url]) => url.includes('/generate?')).map(call => call[2])).toEqual([{ prompt: '同一份描述', style: 'auto', model: 'gpt26flare', size: '4K', aspectRatio: '16:9' }])
-      expect(h.node.querySelector('[data-saved-canvas]')).not.toBeNull()
-      await act(async () => h.node.querySelector<HTMLButtonElement>('[aria-label="返回首页"]')!.click())
+      await act(async () => Simulate.change(selector(), { target: { value: 'gpt26flare' } } as never))
+      const choose = async (text: string) => {
+        await act(async () => h.node.querySelector<HTMLButtonElement>('[title="尺寸与比例"]')!.click())
+        await act(async () => Array.from(h.node.querySelectorAll<HTMLButtonElement>('[role=menuitemradio]')).find(b => b.textContent === text)!.click())
+      }
+      await choose('4K'); await choose('16:9')
+      await act(async () => Simulate.submit(h.node.querySelector('form')!))
+      const calls = vi.mocked(h.fetcher).mock.calls.filter(([url]) => url.includes('/assistant/chat?'))
+      expect(calls).toHaveLength(1)
+      expect(calls[0]![2]).toMatchObject({ message: '同一份描述', options: { model: 'gpt26flare', size: '4K', aspectRatio: '16:9' } })
       expect(selector().value).toBe('gpt26flare')
+      expect(h.node.querySelector('[title="尺寸与比例"]')?.textContent).toContain('4K · 16:9')
     } finally { await h.cleanup() }
   })
-  it('preserves the home draft and avoids generation if its style cannot be saved', async () => {
+  it('retains a rejected home draft and retries the same id without entering a different canvas', async () => {
     const h = setup(true)
     try {
       await h.render(); await h.type('保留这段描述'); await h.pick()
-      await act(async () => h.node.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-      expect(h.node.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe('保留这段描述')
-      expect(h.node.textContent).toContain('风格未保存')
+      await act(async () => Simulate.submit(h.node.querySelector('form')!))
+      expect(h.node.querySelector('textarea')!.value).toBe('保留这段描述')
+      expect(h.node.textContent).toContain('提交失败')
       expect(h.node.querySelector('[data-saved-canvas]')).toBeNull()
+      await act(async () => Simulate.submit(h.node.querySelector('form')!))
+      const calls = vi.mocked(h.fetcher).mock.calls.filter(([url]) => url.includes('/assistant/chat?'))
+      expect(calls).toHaveLength(2); expect(calls[0]![2]).toEqual(calls[1]![2])
       expect(vi.mocked(h.fetcher).mock.calls.some(([url]) => url.includes('/generate?'))).toBe(false)
     } finally { await h.cleanup() }
   })
@@ -242,16 +242,16 @@ describe('gallery canvas deletion', () => {
     const entries = ['chat', 'board-a', 'board-b', 'busy', 'layers'].map(sessionId => ({
       sessionId, title: sessionId, revision: 3, updatedAt: new Date().toISOString(), count: 1, hasPendingLayers: sessionId === 'layers',
     }))
-    const deleted: string[] = []
+    const deleted: string[] = [], revisions: number[] = []
     const fetcher = vi.fn(async (path: string, _signal: AbortSignal, _body?: unknown, method?: string) => {
       if (method === 'DELETE') {
         const params = new URL(path, 'http://local').searchParams
         const id = params.get('session')!
-        expect(params.get('revision')).toBe('3')
-        deleted.push(id)
-        if (rejectOne && id === 'board-b') return { ok: false, error: '画布内容已更新' }
+        const revision = Number(params.get('revision'))
+        deleted.push(id); revisions.push(revision)
+        if (entries.find(entry => entry.sessionId === id)?.revision !== revision || (rejectOne && id === 'board-b')) return { ok: false, error: '画布内容已更新' }
         entries.splice(entries.findIndex(entry => entry.sessionId === id), 1)
-        return { ok: true, value: { sessionId: id, revision: 4, items: [] } }
+        return { ok: true, value: { sessionId: id, revision: revision + 1, items: [] } }
       }
       return { ok: true, value: { configured: false, defaultSize: '2K', canvases: [...entries], active: { busy: [{ key: 'running' }] } } }
     }) as unknown as Fetcher
@@ -261,7 +261,7 @@ describe('gallery canvas deletion', () => {
     const button = (text: string) => [...node.querySelectorAll('button')].find(b => b.textContent === text)!
     const click = (el: HTMLElement) => act(async () => { el.click() })
     const close = async () => { await act(async () => root.unmount()); controller.dispose() }
-    return { node, open, render, button, click, close, deleted }
+    return { node, open, render, button, click, close, deleted, revisions, entries, controller }
   }
   it('confirms by name in Recent, supports cancellation and removes a chat canvas without opening its conversation', async () => {
     const h = setup()
@@ -281,6 +281,40 @@ describe('gallery canvas deletion', () => {
       expect(h.open).not.toHaveBeenCalled()
     } finally { await h.close() }
   })
+  it('allows deleting a stopped recovery after warning, while a running canvas stays protected', async () => {
+    const h = setup()
+    try {
+      await h.render()
+      expect(h.node.querySelector<HTMLButtonElement>('[aria-label="删除画布「busy」"]')?.disabled).toBe(true)
+      const remove = h.node.querySelector<HTMLButtonElement>('[aria-label="删除画布「layers」"]')!
+      expect(remove.disabled).toBe(false)
+      await h.click(remove)
+      expect(h.node.querySelector('[role="dialog"]')?.textContent).toContain('待取回的分层记录也会删除')
+      expect(h.node.querySelector('[role="dialog"]')?.textContent).toContain('不会取消云端任务或退还')
+      await h.click(h.button('确认删除'))
+      expect(h.deleted).toEqual(['layers'])
+      expect(h.node.querySelector('[aria-label="删除画布「layers」"]')).toBeNull()
+      expect(h.node.querySelector('[aria-label="删除画布「busy」"]')).not.toBeNull()
+    } finally { await h.close() }
+  })
+  it('keeps the confirmed revision and requires a fresh confirmation after the canvas changes', async () => {
+    const h = setup()
+    const remove = () => h.node.querySelector<HTMLButtonElement>('[aria-label="删除画布「chat」"]')!
+    try {
+      await h.render()
+      await h.click(remove())
+      h.entries[0] = { ...h.entries[0]!, revision: 4 }
+      await act(async () => h.controller.attach())
+      await h.click(h.button('确认删除'))
+      expect(h.revisions).toEqual([3])
+      expect(h.node.querySelector('[role="alert"]')?.textContent).toContain('画布内容已更新')
+      expect(remove()).not.toBeNull()
+      await h.click(remove())
+      await h.click(h.button('确认删除'))
+      expect(h.revisions).toEqual([3, 4])
+      expect(remove()).toBeNull()
+    } finally { await h.close() }
+  })
   it('selects only eligible canvases, clears selection, and reports partial success with the failed canvas still selected', async () => {
     const h = setup(true)
     try {
@@ -290,11 +324,13 @@ describe('gallery canvas deletion', () => {
       const checks = () => [...h.node.querySelectorAll<HTMLInputElement>('.sd-card-check')]
       const all = h.node.querySelector<HTMLInputElement>('.sd-select-all input')!
       expect(h.button('删除所选').disabled).toBe(true)
-      expect(checks().filter(c => c.disabled)).toHaveLength(2)
+      expect(checks().filter(c => c.disabled)).toHaveLength(1)
+      expect(h.node.querySelector<HTMLInputElement>('[aria-label="选择画布「busy」"]')?.disabled).toBe(true)
+      expect(h.node.querySelector<HTMLInputElement>('[aria-label="选择画布「layers」"]')?.disabled).toBe(false)
       await h.click(checks()[0]!)
       expect(all.indeterminate).toBe(true)
       await h.click(all)
-      expect(checks().filter(c => c.checked)).toHaveLength(3)
+      expect(checks().filter(c => c.checked)).toHaveLength(4)
       await h.click(all)
       expect(h.button('删除所选').disabled).toBe(true)
       await h.click(checks()[1]!)

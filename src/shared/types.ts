@@ -1,3 +1,4 @@
+import type { CanvasAssistant } from './assistant.js'
 import type { ImageEditReceipt } from './image-edit.js'
 import { parseGenerationStyle } from './research.js'
 import type { GenerationStyle } from './research.js'
@@ -9,6 +10,8 @@ export const ROUTE = '/api/seedream'
 export const PANEL = 'seedream'
 export const TAB_KIND = 'seedream'
 export const TAB_ID = 'dsh-seedream'
+export const ASSISTANT_TAB_KIND = 'seedream-assistant'
+export const ASSISTANT_TAB_ID = 'dsh-seedream-assistant'
 export const KEY_REF = 'AI4SCHOLAR_API_KEY'
 export const DEFAULT_WATERMARK = false
 /** Format check for user keys. AI4Scholar verifies the credential on each request. */
@@ -99,6 +102,7 @@ export interface LayerBilling {
 }
 export interface LayerQuote { pricing?: LayerPricing; enabled: boolean; maxImages: number; supportedMaxImages: number; creditCost: number | null }
 export interface Canvas {
+  assistant?: CanvasAssistant
   sessionId: string
   revision: number
   title?: string
@@ -200,6 +204,7 @@ export interface CanvasEntry {
   hasPendingLayers?: boolean
 }
 export interface Status {
+  keySource?: 'account' | 'shared' | 'none'
   provider?: 'ai4scholar'
   version: string
   configured: boolean

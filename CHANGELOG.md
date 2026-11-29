@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.7.0 — 2026-11-29
+
+### Canvas assistant
+
+- Continue the home-page conversation in the standalone canvas's right-hand assistant. It can generate and reference-edit images, create editable diagrams, modify text and layers with undo, and prepare PNG/SVG/PDF/PSD downloads. Native DSH conversation canvases keep their existing chat input.
+- Preserve assistant history, execution status, drafts and drawing options per canvas. Selected images are passed through DSH attachments when the assistant model supports vision.
+- Ask for confirmation before paid layer splitting, deduplicate repeated submissions, and save accepted tasks even after their view closes. Interrupted paid requests are never replayed automatically.
+- Use custom editable boards for requested titles, node labels and step counts. Detect conflicts with unsaved manual edits before applying assistant changes.
+
+### Account and interface
+
+- Sign in through the Ai4Scholar website and share the host login with Ai4Scholar and Fulltext. Switching accounts, token renewal and signing out apply across the suite; API Keys remain available in advanced settings.
+- Refresh tokens before long image uploads when their remaining lifetime cannot cover the request. Include the operating system in new device authorizations and omit placeholder hostnames such as `bogon` and `localhost`.
+- Refine the settings page, bilingual plugin introduction and example gallery, using the supplied home-and-gallery screenshot as the lead image.
+- Animate the assistant dock at a stable content width, preserve drafts and focus, respect reduced motion, and use an overlay in narrow workspaces. Automatically fitted canvases stay in view during sidebar resizing; manual pan and zoom are preserved.
+
+### Compatibility and verification
+
+- Preserve existing canvas IDs, images, versions, editable layers and drawing preferences. Assistant conversations are an additive local-data change; no manual migration is required.
+- Correct the host SDK peer ranges so a clean install cannot select an old credentials module without grant-store support. Add clean-package startup and native image-decoder checks to CI with installation scripts disabled.
+- Include matching TypeScript source and build files in the npm archive; see [SOURCE.md](SOURCE.md).
+- Real macOS desktop acceptance covered the default assistant with Seedream generation, reference editing, confirmed layer splitting, local text edits with undo, restart persistence and PNG/SVG/PDF/PSD downloads. PDF rendering and SVG/PSD editable text structures were checked separately; Adobe Photoshop was not opened.
+- Automated checks cover Node 22/24, current DSH native-page mounting, clean installation and upgrading saved 0.6.2 canvases. Other operating systems and drawing models were not newly live-tested for this release.
+
 ## 0.6.2 — 2026-11-25
 
 - Recover layer-split submissions automatically when the acknowledgement times out, the connection drops or the upstream returns a server error. PlotFig polls the original task ID without resubmitting the billable request.

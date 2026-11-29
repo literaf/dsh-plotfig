@@ -1,3 +1,4 @@
+import { CanvasAssistantRuntime } from './assistant-runtime.js'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Seedream } from './service.js'
 import { CanvasDeleteConflict, checkItem, checkSession, EditConflict } from './store.js'
@@ -11,6 +12,7 @@ import { diagramSvg } from './shared/diagram-svg.js'
 import { MAX_MASK_BYTES, parseImageEdit } from './shared/image-edit.js'
 import { decodePixels, encodePixels } from './pixels.js'
 import { checkForUpdate } from './update.js'
+import { listModels as listAssistantModels, modelInfo as assistantModelInfo, defaultSelection as defaultAssistantSelection } from './assistant.js'
 
 interface Route { path: string; methods: readonly string[]; requestBody: 'buffered'; fetch(request: Request): Promise<Response> }
 interface Connection { fetch?: { register(route: Route): () => Promise<void> } }
@@ -23,7 +25,8 @@ async function body(request: Request, limit: number): Promise<unknown> {
   return JSON.parse(text)
 }
 const session = (url: URL) => checkSession(url.searchParams.get('session') ?? '')
-export function createHandlers(service: Seedream, prefs: Preferences, status: () => Promise<Status>) {
+export function createHandlers(service: Seedream, prefs: Preferences, status: () => Promise<Status>, context?: Context) {
+  const assistant = new CanvasAssistantRuntime(service, prefs, context)
   return {
     async catalog(): Promise<Response> {
       try { const active = service.active(); return json({ ok: true, value: { ...await status(), canvases: await service.store.list(Object.keys(active)), active } }) }
@@ -45,9 +48,7 @@ export function createHandlers(service: Seedream, prefs: Preferences, status: ()
         if (request.method === 'PATCH') {
           const raw = await body(request, 256 * 1024)
           if (isRecord(raw) && typeof raw.dismissLayerTask === 'string') {
-            const task = (await service.store.get(id)).layerTasks?.find(job => job.id === raw.dismissLayerTask)
-            if (!task?.error || service.pending(id).some(job => job.key === task.id)) throw new Error('只能移除已停止取回的任务记录。')
-            return json({ ok: true, value: await service.store.setLayerTask(id, task, true) })
+            return json({ ok: true, value: await service.dismissLayerTask(id, raw.dismissLayerTask) })
           }
           if (isRecord(raw) && (raw.generationStyle !== undefined || raw.generationModel !== undefined) && raw.positions === undefined) {
             return json({ ok: true, value: await service.store.setGenerationOptions(id, { generationStyle: raw.generationStyle, generationModel: raw.generationModel }) })
@@ -57,9 +58,8 @@ export function createHandlers(service: Seedream, prefs: Preferences, status: ()
           const positions = raw.positions.filter(isRecord).map(p => ({ id: String(p.id), x: Number(p.x), y: Number(p.y) }))
           return json({ ok: true, value: await service.store.move(id, positions) })
         }
-        const canvas = await service.store.get(id)
-        service.resumeLayerTasks(canvas, url.searchParams.get('resumeLayer'))
-        return json({ ok: true, value: { ...canvas, pending: service.pending(id) } })
+        await assistant.recover(id)
+        return json({ ok: true, value: await service.resumeLayerTasks(id, url.searchParams.get('resumeLayer')) })
       } catch (error) {
         if (request.method === 'DELETE' && error instanceof Error && 'code' in error) return json({ ok: false, error: '删除文件失败，请检查存储权限后重试。' }, 500)
         return fail(error, request.method === 'DELETE' ? '删除画布失败。' : '读取画布失败。')
@@ -81,7 +81,7 @@ export function createHandlers(service: Seedream, prefs: Preferences, status: ()
       try {
         const url = new URL(request.url), id = session(url), item = checkItem(url.searchParams.get('id') ?? '')
         if (url.searchParams.get('diagram') === '1') {
-          const canvas = await service.store.get(id), composition = canvas.compositions?.find(c => c.id === item)
+          const canvas = await assistant.recover(id), composition = canvas.compositions?.find(c => c.id === item)
           if (!composition) throw new Error('画板不存在。')
           const svg = diagramSvg(parseCompositionEdit(composition, new Set(canvas.items.map(i => i.id))))
           return new Response(svg, { headers: { ...HEADERS, 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'private, no-cache', 'Content-Security-Policy': "default-src 'none'; sandbox" } })
@@ -178,11 +178,41 @@ export function createHandlers(service: Seedream, prefs: Preferences, status: ()
         return json({ ok: true, value: await status() })
       } catch (error) { return fail(error, '保存设置失败。') }
     },
+    async assistantSettings(request: Request): Promise<Response> {
+      try {
+        const selection = (await prefs.get()).assistant ?? { provider: '', model: '' }
+        if (request.method === 'GET') return json({ ok: true, value: { selection: selection.provider && selection.model ? selection : null, default: context ? defaultAssistantSelection(context) : null, effective: context ? assistantModelInfo(context, selection) : null } })
+        const raw = await body(request, 4096)
+        if (!isRecord(raw)) throw new Error('无效的助手模型设置。')
+        const provider = typeof raw.provider === 'string' ? raw.provider.trim().slice(0, 200) : ''
+        const model = typeof raw.model === 'string' ? raw.model.trim().slice(0, 200) : ''
+        if (Boolean(provider) !== Boolean(model)) throw new Error('助手模型的提供方和模型要一起填。')
+        await prefs.set({ assistant: { provider, model } })
+        const next = { provider, model }
+        return json({ ok: true, value: { selection: provider && model ? next : null, default: context ? defaultAssistantSelection(context) : null, effective: context ? assistantModelInfo(context, next) : null } })
+      } catch (error) { return fail(error, '保存助手模型失败。') }
+    },
+    async assistantModels(): Promise<Response> {
+      try {
+        const selection = (await prefs.get()).assistant ?? { provider: '', model: '' }
+        return json({ ok: true, value: await listAssistantModels(context, selection) })
+      } catch (error) { return fail(error, '读取可用模型失败。', 502) }
+    },
+    async assistantAction(request: Request): Promise<Response> {
+      try { return json({ ok: true, value: await assistant.decide(session(new URL(request.url)), await body(request, 4096)) }) }
+      catch (error) { return fail(error, '助手操作失败。') }
+    },
+    async assistantChat(request: Request): Promise<Response> {
+      try {
+        const sessionId = session(new URL(request.url))
+        return json({ ok: true, value: await assistant.submit(sessionId, await body(request, 96 * 1024)) })
+      } catch (error) { return fail(error, '助手调用失败。', error instanceof Error && 'status' in error && typeof error.status === 'number' ? error.status : 502) }
+    },
   }
 }
 /** Uses the same authenticated, owner-only fetch registry as native settings. */
 export function applyRoutes(ctx: Context, service: Seedream, prefs: Preferences, status: () => Promise<Status>): void {
-  const h = createHandlers(service, prefs, status)
+  const h = createHandlers(service, prefs, status, ctx)
   ctx.inject(['connection'], child => {
     const bridge = (child.get('connection') as Connection | undefined)?.fetch
     if (!bridge?.register) return
@@ -200,6 +230,10 @@ export function applyRoutes(ctx: Context, service: Seedream, prefs: Preferences,
     bridge.register({ path: `${ROUTE}/image`, methods: ['GET'], requestBody: 'buffered', fetch: r => h.image(r) })
     bridge.register({ path: `${ROUTE}/item`, methods: ['DELETE'], requestBody: 'buffered', fetch: r => h.removeItem(r) })
     bridge.register({ path: `${ROUTE}/settings`, methods: ['POST'], requestBody: 'buffered', fetch: r => h.settings(r) })
+    bridge.register({ path: `${ROUTE}/assistant/settings`, methods: ['GET', 'POST'], requestBody: 'buffered', fetch: r => h.assistantSettings(r) })
+    bridge.register({ path: `${ROUTE}/assistant/models`, methods: ['GET'], requestBody: 'buffered', fetch: () => h.assistantModels() })
+    bridge.register({ path: `${ROUTE}/assistant/action`, methods: ['POST'], requestBody: 'buffered', fetch: r => h.assistantAction(r) })
+    bridge.register({ path: `${ROUTE}/assistant/chat`, methods: ['POST'], requestBody: 'buffered', fetch: r => h.assistantChat(r) })
     bridge.register({ path: `${ROUTE}/check`, methods: ['POST'], requestBody: 'buffered', fetch: () => h.check() })
   })
 }

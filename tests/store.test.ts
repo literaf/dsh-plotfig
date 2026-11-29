@@ -177,6 +177,18 @@ describe('deleting an entire gallery canvas', () => {
     expect((await handlers.canvas(deletion('chat_1', canvas.revision))).status).toBe(409)
     expect((await reopened.get('chat_1')).compositions).toEqual([fresh.composition])
   })
+  it.each([false, true])('deletes a task-only canvas with no live job (stopped: %s)', async stopped => {
+    const { store, seedream } = service()
+    const { items: [source] } = await store.add('orphan', [image()], meta)
+    const saved = await store.setLayerTask('orphan', { id: 'task-orphan', sourceId: source!.id, startedAt: 'now', fingerprint: 'orphan', ...(stopped ? { error: '取回已停止' } : {}) })
+    // A legacy manifest may retain only the task after its original image was removed.
+    await writeFile(join(store.directory('orphan'), 'canvas.json'), JSON.stringify({ ...saved, items: [] }))
+    await expect(seedream.removeCanvas('orphan', saved.revision - 1)).rejects.toThrow('内容已更新')
+    const empty = await seedream.removeCanvas('orphan', saved.revision)
+    expect(empty.layerTasks).toBeUndefined(); expect(empty.revision).toBeGreaterThan(saved.revision)
+    await expect(stat(store.directory('orphan'))).rejects.toMatchObject({ code: 'ENOENT' })
+    expect((await seedream.removeCanvas('orphan', saved.revision)).revision).toBe(empty.revision)
+  })
   it('refuses a new paid job while the canvas is being deleted', async () => {
     const { store, seedream, bodies } = service()
     const { canvas } = await store.add('board-changing', [image()], meta)
@@ -191,7 +203,7 @@ describe('deleting an entire gallery canvas', () => {
     } finally { release(); await deleting }
     expect(await store.list()).toEqual([])
   })
-  it('protects jobs while references are loading and recoverable layer results across restart', async () => {
+  it('protects jobs while references load, but permits deleting stopped layer records after restart', async () => {
     const { store, seedream } = service()
     const { canvas, items: [source] } = await store.add('chat_2', [image()], meta)
     let resume!: () => void
@@ -204,7 +216,14 @@ describe('deleting an entire gallery canvas', () => {
     const saved = await store.setLayerTask('chat_2', { id: 'task-1', sourceId: source!.id, fingerprint: 'test', startedAt: 'now', error: '等待取回' })
     const reopened = new CanvasStore(store.root)
     expect((await reopened.list())[0]?.hasPendingLayers).toBe(true)
-    await expect(reopened.removeCanvas('chat_2', saved.revision)).rejects.toThrow('待取回')
+    const restarted = new Seedream(seedream.client, reopened)
+    await expect(restarted.removeCanvas('chat_2', saved.revision - 1)).rejects.toThrow('内容已更新')
     expect((await reopened.get('chat_2')).items).toHaveLength(2)
+    const empty = await restarted.removeCanvas('chat_2', saved.revision)
+    expect(empty.items).toEqual([])
+    expect(empty.layerTasks).toBeUndefined()
+    expect(empty.revision).toBeGreaterThan(saved.revision)
+    expect(await reopened.list()).toEqual([])
+    await expect(stat(reopened.directory('chat_2'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 })

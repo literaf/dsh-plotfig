@@ -19,6 +19,21 @@ const client = (fetch: typeof globalThis.fetch) => new AI4ScholarClient({ fetch,
 const png = (width: number, height: number) => Uint8Array.from(PNG.sync.write(new PNG({ width, height })))
 
 describe('AI4Scholar drawing contract', () => {
+  it('reserves token lifetime before an upload and never replays an unauthorized paid request', async () => {
+    const apiKey = vi.fn(async (_minValidityMs?: number) => `ai4s_at_${'a'.repeat(64)}`)
+    const fetch = vi.fn(async (_url: unknown, init?: RequestInit) => init?.method === 'POST'
+      ? json({ success: false, message: 'expired token' }, 401) : json(drawingQuote(2)))
+    const api = new AI4ScholarClient({ fetch, apiKey, timeoutMs: 360_000, userAgent: 'test' })
+    await expect(api.generate({ prompt: 'edit', images: ['data:image/png;base64,abc'], size: '2K', watermark: false }, new AbortController().signal))
+      .rejects.toThrow('expired token')
+    expect(apiKey.mock.calls.map(([budget]) => budget)).toEqual([60_000, 420_000])
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
+    apiKey.mockClear(); fetch.mockClear()
+    await expect(api.submitLayers('task', { image: 'data:image/png;base64,abc', prompt: 'split', size: '2K', watermark: false, maxImages: 4, quotedCredits: 26 }))
+      .rejects.toThrow('expired token')
+    expect(apiKey).toHaveBeenCalledWith(150_000)
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
   it('ignores legacy provider and credential settings at the plugin entry point', async () => {
     type Handler = (request: Request) => Promise<Response>
     const routes = new Map<string, Handler>()
@@ -26,7 +41,7 @@ describe('AI4Scholar drawing contract', () => {
     const resolve = vi.fn(async (ref: string) => ({ value: ref === 'AI4SCHOLAR_API_KEY' ? 'sk-user-shared' : 'legacy-provider-token' }))
     let credentials: { resolve: typeof resolve } | undefined
     const ctx = {
-      tools: { register: vi.fn() }, systemPrompt: { section: vi.fn() },
+      effect: vi.fn(), tools: { register: vi.fn() }, systemPrompt: { section: vi.fn() },
       get: (service: string) => service === 'credentials' ? credentials : service === 'connection' ? bridge : undefined,
       inject: (services: string[], setup: (child: unknown) => void) => { if (services.includes('connection')) setup(ctx) },
     }
@@ -41,9 +56,9 @@ describe('AI4Scholar drawing contract', () => {
     const generate = async () => (await routes.get('/api/seedream/generate')!(new Request('http://host/api/seedream/generate?session=s',
       { method: 'POST', body: JSON.stringify({ prompt: 'diagram' }) }))).json()
     expect(await catalog()).toMatchObject({ ok: true, value: { keyRef: 'AI4SCHOLAR_API_KEY', configured: false, provider: 'ai4scholar', model: 'seedream55' } })
-    expect(await generate()).toMatchObject({ ok: false, error: expect.stringContaining('AI4Scholar API Key') })
+    expect(await generate()).toMatchObject({ ok: false, error: expect.stringContaining('API Key') })
     vi.stubEnv('AI4SCHOLAR_API_KEY', 'legacy-provider-token')
-    expect(await generate()).toMatchObject({ ok: false, error: expect.stringContaining('AI4Scholar API Key') })
+    expect(await generate()).toMatchObject({ ok: false, error: expect.stringContaining('API Key') })
     expect(network).not.toHaveBeenCalled()
     vi.stubEnv('AI4SCHOLAR_API_KEY', 'sk-user-fixture')
     expect(await generate()).toMatchObject({ ok: true })
@@ -192,4 +207,13 @@ describe('AI4Scholar drawing contract', () => {
     await vi.waitFor(async () => expect((await reopenedStore.get('board-test')).compositions).toHaveLength(2))
     expect(posts).toBe(1)
   })
+})
+
+it('accepts the shared account access token for free checks', async () => {
+  const token = `ai4s_at_${'a'.repeat(64)}`
+  const network = vi.fn<typeof fetch>(async url => String(url).includes('/credits') ? json({ credits: { total_available: 42 } }) : json(drawingQuote(2)))
+  const accountClient = new AI4ScholarClient({ fetch: network, apiKey: async () => token, timeoutMs: 10000, userAgent: 'test' })
+  expect((await accountClient.check(new AbortController().signal)).message).toContain('42')
+  expect(network.mock.calls.every(([, init]) => new Headers(init?.headers).get('Authorization') === `Bearer ${token}`)).toBe(true)
+  expect(network.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true)
 })

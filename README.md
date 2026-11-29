@@ -14,7 +14,23 @@ An AI illustration plugin for researchers using DeepSeek Harness. Choose an AI4S
 - **Conversation canvas**: one per conversation. Images generated in the conversation land on it, and it opens in the right Sidebar when a generation starts (Harness ≥ 0.2.2).
 - **Standalone canvas**: created from the PlotFig panel with "新建画布". It belongs to no conversation.
 
-![PlotFig home with GPT Image 2.6 Sunburst selected at 4K and 16:9, and the update button in the header](https://raw.githubusercontent.com/literaf/dsh-plotfig/main/docs/images/home.jpg)
+## A canvas, with an assistant
+
+Create a figure, then keep refining it in the same conversation. The assistant can create editable diagrams, change their text and colors, and undo its changes.
+
+![PlotFig home with the creation composer and recent canvases showing scientific illustrations and diagrams](docs/images/workspace-gallery.png)
+
+## Illustration examples
+
+Four existing Seedream 5.5 concept illustrations from our style library.
+
+| Ecology · natural illustration | Instruments · soft dimensional illustration |
+|---|---|
+| ![Mangrove intertidal cross-section](docs/images/example-ecology.webp) | ![Portable water-quality sensor concept](docs/images/example-device.webp) |
+| Materials · 3D rendering | Science communication · ink and watercolor |
+| ![Porous cellulose scaffold concept](docs/images/example-material.webp) | ![Solar greenhouse illustration](docs/images/example-greenhouse.webp) |
+
+Illustrative samples; review scientific details before using them in research. [Image sources](assets/showcase-provenance.json).
 
 ## What it does
 
@@ -37,34 +53,41 @@ The layer service places transparent inputs on white paper for decomposition. Or
 
 ## Install
 
+Use an up-to-date DeepSeek Harness Desktop. This build has been verified on **0.2.2-rc.5**.
+
 Open DeepSeek Harness Desktop once to initialize the profile, then fully quit it. Install PlotFig from npm with this command.
 
 ```bash
-dsh plugin --profile desktop add dsh-plotfig@0.6.2
+dsh plugin --profile desktop add dsh-plotfig@0.7.0
 ```
 
 Reopen Desktop, go to **Plugins → Installed plugins**, and enable **dsh-plotfig**. Open **PlotFig** from the sidebar.
 
 Choose **检查更新** in the top-right corner of the PlotFig gallery to compare your installed version with the latest stable npm release. For an npm installation on a supported Harness host, choose **更新到 v…** to update in the dialog. It tells you if the host needs a restart. Older hosts offer a path to the plugin manager.
 
-In PlotFig 0.3.0 through 0.6.1, choose **检查更新 → 更新到 v0.6.2**. With 0.2.1 or earlier, open **精选科研插件** and choose **更新到 v0.6.2** on the PlotFig card.
+In PlotFig 0.3.0 through 0.6.2, choose **检查更新 → 更新到 v0.7.0**. With 0.2.1 or earlier, open **精选科研插件** and choose **更新到 v0.7.0** on the PlotFig card.
 
-PlotFig uses an AI4Scholar API key for generation, editing, and layer splitting. If dsh-ai4scholar already has a key under `AI4SCHOLAR_API_KEY`, PlotFig uses it automatically. To create one, select **获取密钥** in PlotFig settings, sign in, and open the Open Platform. Paste the key into the field and save it. **测试连接** checks your balance and Seedream availability for free. [Visit the AI4Scholar homepage](https://ai4scholar.net/en?src=dsh_plotfig).
+Existing canvases, images, layers and drawing preferences are preserved. Version 0.7.0 adds assistant conversations to the same local canvas data; no manual migration is needed. Matching TypeScript source and build files are included in the npm package; see [SOURCE.md](SOURCE.md).
+
+Select **登录 Ai4Scholar** in PlotFig settings and authorize in your browser. PlotFig shares the host login with compatible versions of Ai4Scholar and Fulltext that support shared sign-in; each plugin can also be installed and signed in independently. Account switching and **退出所有插件** affect the shared login. **测试连接** checks credits and drawing availability for free. The legacy `AI4SCHOLAR_API_KEY` remains an advanced fallback when signed out.
 
 Use `--profile web` for the web host. You can open, edit, and export saved canvases locally without a key.
 
 ## Generating
 
 - On DSH hosts with a right-sidebar canvas, send `/plotfig` in the chat composer to open the current conversation’s canvas for free. Add a request, such as `/plotfig Draw a cross-section of a tropical rainforest`, to generate on that canvas. The original `/seedream <description>` command also works.
-- You can also ask the assistant to draw or type into a standalone canvas prompt box. The size menu offers seven aspect ratios at 2K, or a 1K/1.5K/2K tier that lets the model choose the shape.
+- In the PlotFig workspace, the home input starts a canvas conversation that continues in the right-side assistant. The size menu offers seven aspect ratios at 2K, or a 1K/1.5K/2K tier that lets the model choose the shape.
 - Conversation canvases share the native DSH composer: examples, edits and references append to the same Session's draft without submitting it. Opening a conversation canvas from the gallery returns to its conversation with the canvas on the right.
-- The home page starts with a prompt box. A submission opens a new standalone canvas with the selected style and size. Six tool shortcuts and up to eight recent canvases sit below it; **全部画布** opens the full gallery.
+- Each standalone canvas has a persistent **PlotFig assistant** conversation and draft. It uses the DSH model runtime and follows its default model, with an optional saved override. Its history is independent of the native DSH conversation. There is one composer, on the home page before entry and in the right dock afterwards.
+- The workspace assistant can generate/reference-edit images, invoke image operations, create diagram templates, edit vector text and layer layouts, and prepare supported PNG/SVG/PDF/PSD downloads. It executes one explicit operation per turn. Layer splitting requires a confirmed quote; billable drawing requests are never retried automatically. Layer edits and undo check the current board version.
+- Vision-capable assistant routes receive selected canvas images through DSH attachments; text-only routes receive structured canvas metadata. Closing the dock does not stop an accepted host task.
+- The home page starts with the assistant input. A submission opens a new standalone canvas, preserving the conversation, references and selected drawing settings. Six tool shortcuts and up to eight recent canvases sit below it; **全部画布** opens the full gallery.
 - Use the trash icon on a card in Recent or All Canvases to delete one canvas. For a batch, open **全部画布 → 管理画布**, select the canvases, click **删除所选**, and confirm the names.
 - **重新生成** redoes a generated image with its original prompt, references, size and style, in the same place. Older versions are kept and switchable from the toolbar without a model call.
-- For a set of different images, the assistant uses `seedream_generate_batch` (2–10 items, one billed image each, run in order; failures are reported, not retried).
-- **加入参考** adds the selected canvas image to the prompt, up to 10 references. The main image (the one being edited or used for reference generation) is 图1 and the rest follow in order, so prompts can say "put the device from 图2 into 图1".
+- In the native DSH conversation, the assistant uses `seedream_generate_batch` (2–10 items, one billed image each, run in order; failures are reported, not retried).
+- **加入参考** adds up to four canvas images to the workspace assistant. The current image, board and layer selection also supplies context. Native DSH drawing tools retain their existing ten-reference limit.
 - **透明背景** generates a PNG with a transparent background, for icons, devices and figure parts. A result without transparency is kept with a warning.
-- Repeated edits use an opaque background for consistency. Turn on transparency to request a transparent image.
+- Reference edits preserve the original and save a new image. Turn on transparency to request a transparent image.
 - **风格** offers six appearance presets: flat, soft 2.5D, line art, naturalistic illustration, 3D rendering and ink with light washes. A preset is saved per canvas and adds appearance rules to later requests; choosing one makes no model call. **跟随描述** or `style: "auto"` leaves the prompt unchanged. Presets do not certify scientific accuracy or journal requirements.
 - Import a PNG or JPEG up to 30 MB, 16000 px per side and 32 million pixels. Importing makes no model call; PNG bytes and alpha are kept.
 - In a standalone canvas, click **上传图片 / Upload image** beside the prompt to add a local PNG or JPEG directly as a canvas image and reference. The upload stays local and does not submit the prompt; write a description and send when you are ready.

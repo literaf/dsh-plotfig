@@ -1,3 +1,5 @@
+import { assistantBusy, type AssistantContext, type AssistantSubmission } from '../shared/assistant.js'
+import type { AccountController, AccountUI } from '../account/client.js'
 import { isAI4ScholarKey, KEY_REF, ROUTE } from '../shared/types.js'
 import type { Canvas, CanvasEntry, CanvasItem, Composition, LayerQuote, PendingGeneration, PluginUpdate, Status } from '../shared/types.js'
 import type { CredentialsPort } from './credentials-port.js'
@@ -11,6 +13,7 @@ import type { CheckedRelease, Installation, PluginUpdateManager } from './plugin
 export interface Catalog extends Status { canvases: CanvasEntry[]; active?: Record<string, PendingGeneration[]> }
 type CanvasReply = Canvas & { pending?: PendingGeneration[] }
 export interface State {
+  auth?: AccountUI
   catalog?: Catalog | undefined
   loading: boolean
   keyBusy: boolean
@@ -25,10 +28,13 @@ export interface CanvasState {
   loading: boolean
   /** Prompts currently being generated, newest last: this view's requests plus the host's (e.g. the conversation's tool calls). */
   pending: PendingView[]
+  /** Layer task ids whose saved recovery records are being removed. */
+  dismissingLayerTasks?: string[]
   error?: string | undefined
   message?: string | undefined
   /** Item ids created by the most recent generation, for selection and reveal. */
   created: string[]
+  revealId?: string
   generationSettingsBusy?: boolean
 }
 export interface PendingView { key: string; prompt: string; size?: string | undefined; parentId?: string | undefined; startedAt: number; replaces?: string | undefined }
@@ -51,6 +57,13 @@ export const imageUrl = (sessionId: string, id: string, download = false): strin
   if (download) url.searchParams.set('download', '1')
   return url.href
 }
+export interface AssistantModelSelection { provider: string; model: string }
+export interface AssistantModelInfo extends AssistantModelSelection { label: string; followsDefault: boolean }
+export interface AssistantProviderInfo { provider: string; name: string; models: Array<{ id: string; name: string }> }
+export interface AssistantModelsReply { providers: AssistantProviderInfo[]; default: AssistantModelSelection | null; current: AssistantModelSelection | null; effective: AssistantModelInfo | null }
+export interface AssistantSettingsReply { selection: AssistantModelSelection | null; default: AssistantModelSelection | null; effective: AssistantModelInfo | null }
+export interface AssistantChatMessage { role: 'user' | 'assistant'; text: string }
+export interface AssistantChatReply { reply: string; model: AssistantModelInfo }
 const errorText = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback
 class Emitter<S extends { message?: string | undefined }> {
   protected listeners = new Set<() => void>()
@@ -78,8 +91,9 @@ export class CanvasModel extends Emitter<CanvasState> {
   private holders = 0
   private timer: ReturnType<typeof setInterval> | undefined
   private reading: AbortController | undefined
-  private queuedResume: string | undefined
+  private queuedResume = new Set<string>()
   private recovering = new Set<string>()
+  private dismissingLayerTasks = new Set<string>()
   private generating = new Map<string, AbortController>()
   private writes = 0
   private serial = 0
@@ -93,51 +107,95 @@ export class CanvasModel extends Emitter<CanvasState> {
   hold(): () => void {
     if (this.holders++ === 0) { void this.refresh(); this.timer = setInterval(() => { if (document.visibilityState !== 'hidden') void this.refresh() }, POLL_MS) }
     let released = false
-    return () => { if (released) return; released = true; if (--this.holders === 0) { clearInterval(this.timer); this.timer = undefined; this.reading?.abort() } }
+    return () => {
+      if (released) return
+      released = true
+      if (--this.holders === 0) {
+        clearInterval(this.timer); this.timer = undefined
+        this.stopReading()
+      }
+    }
   }
   /** Local requests are shown at once; the host's list arrives with each poll and never duplicates them. */
   private local: PendingView[] = []
   private remote: PendingGeneration[] = []
   private syncPending() {
-    // While this view waits on its own request, the host reports the same generation; show it once.
-    const mine = this.local.map(p => p.prompt), remote = this.remote.filter(p => { const i = mine.indexOf(p.prompt); if (i < 0) return true; mine.splice(i, 1); return false })
+    // Recoveries share a prompt, so match their host jobs by id, not by text.
+    const mine = [...this.local], remote = this.remote.filter(p => {
+      let i = mine.findIndex(local => local.key === p.key)
+      if (i < 0) i = mine.findIndex(local => !this.recovering.has(local.key) && local.prompt === p.prompt)
+      if (i < 0) return true
+      mine.splice(i, 1); return false
+    })
     this.set({ pending: [...this.local, ...remote.map(p => ({ key: p.key, prompt: p.prompt, size: p.size, parentId: p.parentId, replaces: p.replaces, startedAt: Date.parse(p.startedAt) || Date.now() }))] })
   }
-  private beginLayerRecovery(id: string) {
-    if (this.recovering.has(id)) return
+  private layerTaskBusy(id: string) {
+    return this.recovering.has(id) || this.dismissingLayerTasks.has(id) || this.remote.some(job => job.key === id)
+  }
+  private beginLayerRecovery(id: string): boolean {
+    if (this.layerTaskBusy(id)) return false
     const task = this.state.canvas?.layerTasks?.find(job => job.id === id)
-    if (!task) return
+    if (!task) return false
     this.recovering.add(id)
     this.local = [...this.local, { key: id, prompt: '取回分层结果', size: 'auto', parentId: task.sourceId, startedAt: Date.now() }]
     this.set({ error: undefined, message: '正在取回分层结果，请稍候。' })
     this.syncPending()
+    return true
   }
-  private finishLayerRecoveries(canvas: Canvas, remote: PendingGeneration[]) {
-    if (!this.recovering.size) return
-    const active = new Set(remote.map(job => job.key)), finished: string[] = []
-    for (const id of this.recovering) {
-      const task = canvas.layerTasks?.find(job => job.id === id)
-      // A missing task means the result was imported. An errored task with no
-      // active host job means this recovery attempt stopped and can be retried.
-      if (!task || (!active.has(id) && !!task.error)) finished.push(id)
-    }
-    if (!finished.length) return
-    for (const id of finished) this.recovering.delete(id)
-    const done = new Set(finished)
+  private clearLayerRecoveries(ids: Iterable<string>): boolean {
+    const done = new Set([...ids].filter(id => this.recovering.delete(id)))
+    if (!done.size) return false
     this.local = this.local.filter(p => !done.has(p.key))
     this.syncPending()
-    if (finished.some(id => !canvas.layerTasks?.some(task => task.id === id))) this.set({ message: '分层结果已取回。' })
+    if (!this.recovering.size && this.state.message === '正在取回分层结果，请稍候。') this.set({ message: undefined })
+    return true
   }
-  private accept(reply: CanvasReply) {
-    const { pending, ...canvas } = reply
-    if (pending) this.remote = pending
-    // A queued click will issue its own request as soon as this poll finishes;
-    // do not clear its local progress card from this older snapshot first.
-    if (!this.queuedResume) this.finishLayerRecoveries(canvas, pending ?? this.remote)
-    if (pending) this.syncPending()
-    const current = this.state.canvas
-    if (current && canvas.revision <= current.revision) return
-    this.set({ canvas, loading: false, error: undefined })
+  private stopReading(notify = true) {
+    const control = this.reading
+    // Detach first: a newly opened view must not wait for an aborted fetch, and
+    // that fetch's finally must not clear the new view's requests or queue.
+    this.reading = undefined
+    this.queuedResume.clear()
+    control?.abort()
+    const changed = this.clearLayerRecoveries(this.recovering)
+    if (this.state.loading) this.set({ loading: false })
+    if (changed && notify && !this.disposed) this.onChange()
+  }
+  private finishLayerRecoveries(canvas: Canvas, pending?: PendingGeneration[]): boolean {
+    const active = new Set((pending ?? this.remote).map(job => job.key)), finished: string[] = []
+    for (const id of this.recovering) {
+      // Queued clicks have not reached the host yet. For dispatched attempts,
+      // the latest host pending list wins over old errors and task timestamps.
+      if (this.queuedResume.has(id) || active.has(id)) continue
+      if (pending !== undefined || !canvas.layerTasks?.some(job => job.id === id)) finished.push(id)
+    }
+    if (!this.clearLayerRecoveries(finished)) return false
+    if (finished.some(id => !canvas.layerTasks?.some(task => task.id === id))) this.set({ message: '分层结果已取回。' })
+    return true
+  }
+  private accept(reply: CanvasReply, updateCanvas = true): boolean {
+    const { pending, ...canvas } = reply, current = this.state.canvas
+    // Reject the whole stale snapshot, including pending. Equal revisions may
+    // still carry newer host activity, which is not persisted in the canvas.
+    if (current && canvas.revision < current.revision) return false
+    const activityChanged = pending !== undefined && JSON.stringify(pending) !== JSON.stringify(this.remote)
+    if (pending !== undefined) this.remote = pending
+    const finished = this.finishLayerRecoveries(canvas, pending)
+    if (pending !== undefined) this.syncPending()
+    const canvasChanged = updateCanvas && (!current || canvas.revision > current.revision)
+    if (canvasChanged) {
+      for (const composition of canvas.compositions ?? []) {
+        const editor = this.editors.get(composition.id), state = editor?.getSnapshot()
+        if (editor && state && !state.dirty && !state.saving && composition.version > state.composition.version) editor.reload(composition)
+      }
+      this.set({ canvas, loading: false, error: undefined })
+    }
+    return canvasChanged || activityChanged || finished
+  }
+  acceptAssistantCanvas(canvas: Canvas) { this.accept(canvas); this.onChange() }
+  reveal(id: string) { this.set({ revealId: id }) }
+  async flushEditors() {
+    for (const editor of this.editors.values()) if (!await editor.flush()) throw new Error('请先解决画板中尚未保存的修改。')
   }
   acceptDeletion(empty: Canvas) {
     this.accept(empty)
@@ -147,34 +205,51 @@ export class CanvasModel extends Emitter<CanvasState> {
     this.set({ created: [], error: undefined, message: undefined })
   }
   async refresh(resumeLayer?: string): Promise<void> {
-    if (resumeLayer) this.beginLayerRecovery(resumeLayer)
-    if (this.disposed) return
+    if (this.disposed || (resumeLayer && !this.beginLayerRecovery(resumeLayer))) return
     if (this.reading) {
-      if (resumeLayer) this.queuedResume = resumeLayer
+      if (resumeLayer) this.queuedResume.add(resumeLayer)
       return
     }
+    await this.readCanvas(resumeLayer)
+  }
+  private async readCanvas(resumeLayer?: string): Promise<void> {
     const control = new AbortController(); this.reading = control
     try {
       const reply = await this.fetcher<CanvasReply>(resumeLayer ? this.path + '&resumeLayer=' + encodeURIComponent(resumeLayer) : this.path, control.signal)
       if (control.signal.aborted || this.disposed) return
       if (!reply.ok) throw new Error(reply.error)
-      // Local layout edits in flight win over a poll that read the older file.
-      if (this.writes === 0) this.accept(reply.value)
+      // Layout edits still win over poll data, but cannot hide host task status.
+      if (this.accept(reply.value, this.writes === 0)) this.onChange()
     } catch (error) {
-      if (!control.signal.aborted) {
-        if (resumeLayer) {
-          this.recovering.delete(resumeLayer)
-          this.local = this.local.filter(p => p.key !== resumeLayer)
-          this.syncPending()
-        }
+      if (!control.signal.aborted && !this.disposed) {
+        const changed = this.clearLayerRecoveries([...this.recovering].filter(id => !this.queuedResume.has(id)))
         this.set({ loading: false, error: errorText(error, '读取画布失败。') })
+        if (changed || resumeLayer) this.onChange()
       }
     } finally {
-      if (this.reading === control) this.reading = undefined
-      if (this.state.loading) this.set({ loading: false })
-      const queued = this.queuedResume
-      this.queuedResume = undefined
-      if (queued && !this.disposed) void this.refresh(queued)
+      if (this.reading === control) {
+        this.reading = undefined
+        if (control.signal.aborted) {
+          const changed = this.clearLayerRecoveries([...this.recovering].filter(id => !this.queuedResume.has(id)))
+          if (changed && !this.disposed) this.onChange()
+        }
+        if (this.state.loading) this.set({ loading: false })
+        this.resumeQueuedLayers()
+      }
+    }
+  }
+  private resumeQueuedLayers() {
+    if (this.disposed || this.reading) return
+    for (const id of this.queuedResume) {
+      this.queuedResume.delete(id)
+      // The preceding poll may have observed another view starting this task,
+      // or its completed result. Neither needs another explicit resume request.
+      if (this.dismissingLayerTasks.has(id) || this.remote.some(job => job.key === id) || !this.state.canvas?.layerTasks?.some(job => job.id === id)) {
+        this.clearLayerRecoveries([id])
+        continue
+      }
+      void this.readCanvas(id)
+      return
     }
   }
   async generate(input: { prompt: string; model?: DrawingModel; aspectRatio?: DrawingRatio; images?: string[]; size?: string; title?: string; style?: GenerationStyle; transparent?: boolean; opaque?: boolean; replaces?: string }, parentId?: string): Promise<boolean> {
@@ -201,8 +276,11 @@ export class CanvasModel extends Emitter<CanvasState> {
   dismiss() { this.set({ error: undefined, message: undefined }) }
   /** Stop waiting; the host still saves a billed result, which the next poll shows. */
   cancel() {
+    const cancelled = new Set(this.generating.keys())
     for (const control of this.generating.values()) control.abort()
-    this.generating.clear(); this.local = []; this.syncPending()
+    // Layer recovery and decomposition continue on the host; cancelling image
+    // request waits must not make those tasks appear stopped or removable.
+    this.generating.clear(); this.local = this.local.filter(p => !cancelled.has(p.key)); this.syncPending()
     this.set({ message: '已停止等待；已发出的请求仍可能计费，完成后会出现在画布上。' })
   }
   async move(positions: Array<{ id: string; x: number; y: number }>): Promise<void> {
@@ -268,11 +346,16 @@ export class CanvasModel extends Emitter<CanvasState> {
     return reply.value
   }
   async dismissLayerTask(id: string) {
+    if (this.disposed || this.layerTaskBusy(id) || !this.state.canvas?.layerTasks?.some(job => job.id === id)) return
+    this.dismissingLayerTasks.add(id)
+    this.set({ dismissingLayerTasks: [...this.dismissingLayerTasks], error: undefined, message: undefined })
     try {
       const reply = await this.fetcher<Canvas>(this.path, new AbortController().signal, { dismissLayerTask: id }, 'PATCH')
+      if (this.disposed) return
       if (!reply.ok) throw new Error(reply.error)
-      this.accept(reply.value)
+      this.accept(reply.value); this.onChange()
     } catch (error) { this.set({ error: errorText(error, '无法移除分层取回记录。') }) }
+    finally { this.dismissingLayerTasks.delete(id); this.set({ dismissingLayerTasks: [...this.dismissingLayerTasks] }) }
   }
   async decompose(input: { image: string; maxImages: number; prompt: string; quotedCredits: number }): Promise<Composition> {
     const key = `split-${++this.serial}`, parentId = input.image.slice(5)
@@ -321,14 +404,88 @@ export class CanvasModel extends Emitter<CanvasState> {
     } catch (error) { this.set({ error: errorText(error, '保存绘图设置失败。') }); return false }
     finally { this.writes--; this.set({ generationSettingsBusy: false }) }
   }
-  override dispose() { clearInterval(this.timer); this.reading?.abort(); this.queuedResume = undefined; this.recovering.clear(); for (const e of this.editors.values()) e.dispose(); for (const c of this.generating.values()) c.abort(); super.dispose() }
+  override dispose() { clearInterval(this.timer); this.stopReading(false); this.dismissingLayerTasks.clear(); for (const e of this.editors.values()) e.dispose(); for (const c of this.generating.values()) c.abort(); super.dispose() }
 }
 export const ACTIVE_MS = 2000
 /** Root state: status, settings and the canvas list; per-Session models are cached here. */
+export interface AssistantClientState {
+  draft: string
+  selection: AssistantContext
+  references: string[]
+  options: NonNullable<AssistantSubmission['options']>
+  sending: boolean
+  focus: number
+  error?: string | undefined
+  message?: string | undefined
+}
+/** UI drafts live per canvas, while messages and execution live on the host. */
+export class AssistantClient extends Emitter<AssistantClientState> {
+  private retry: { signature: string; id: string } | undefined
+  private storageKey: string
+  constructor(readonly canvas: CanvasModel, private fetcher: Fetcher) {
+    super({ draft: '', selection: { itemIds: [] }, references: [], options: { size: '2K' }, sending: false, focus: 0 })
+    this.storageKey = `plotfig-assistant-draft:${canvas.sessionId}`
+    try {
+      const saved = JSON.parse(localStorage.getItem(this.storageKey) ?? 'null')
+      if (saved && typeof saved.draft === 'string') this.state = { ...this.state, draft: saved.draft.slice(0, 4000), references: Array.isArray(saved.references) ? saved.references.filter((id: unknown) => typeof id === 'string').slice(0, 4) : [], options: saved.options ?? {}, selection: saved.selection ?? { itemIds: [] } }
+      if (saved?.retry && typeof saved.retry.id === 'string') this.retry = saved.retry
+    } catch { /* Storage can be unavailable in the host WebView. */ }
+  }
+  private persist() { try { localStorage.setItem(this.storageKey, JSON.stringify({ draft: this.state.draft, references: this.state.references, options: this.state.options, selection: this.state.selection, retry: this.retry })) } catch {} }
+  setDraft(draft: string) { this.set({ draft }); this.persist() }
+  setOptions(options: AssistantClientState['options']) { this.set({ options }); this.persist() }
+  setSelection(selection: AssistantContext) { if (JSON.stringify(selection) !== JSON.stringify(this.state.selection)) { this.set({ selection }); this.persist() } }
+  reference(id: string) {
+    if (!this.state.references.includes(id) && this.state.references.length >= 4) { this.set({ error: '最多使用 4 张参考图，请先移除一张。' }); return }
+    this.set({ error: undefined, references: [...new Set([...this.state.references, id])].slice(0, 4), focus: this.state.focus + 1 }); this.persist() }
+  removeReference(id: string) { this.set({ references: this.state.references.filter(r => r !== id) }); this.persist() }
+  compose(text: string, references: string[] = []) { this.set({ draft: text, references: [...new Set([...this.state.references, ...references])].slice(0, 4), focus: this.state.focus + 1 }); this.persist() }
+  focus() { this.set({ focus: this.state.focus + 1 }) }
+  async submit(): Promise<boolean> {
+    if (this.state.sending || !this.state.draft.trim() || assistantBusy(this.canvas.getSnapshot().canvas?.assistant?.messages ?? [])) return false
+    this.set({ sending: true, error: undefined })
+    const draft = this.state.draft, { selection, options, references } = this.state
+    try {
+      await this.canvas.flushEditors()
+      const current = this.canvas.getSnapshot().canvas
+      const available = new Set(current?.items?.map(i => i.id) ?? [])
+      const board = current?.compositions?.find(c => c.id === selection.compositionId)
+      const input = { message: draft.trim(), options, selection: {
+        itemIds: [...new Set([...references, ...selection.itemIds])].filter(id => available.has(id)).slice(0, 4),
+        ...(board ? { compositionId: board.id, layerIds: selection.layerIds?.filter(id => board.layers.some(l => l.id === id)) ?? [] } : {}),
+      } }
+      const signature = JSON.stringify(input)
+      if (this.retry?.signature !== signature) this.retry = { signature, id: crypto.randomUUID() }
+      this.persist()
+      const reply = await this.fetcher<Canvas>(`${ROUTE}/assistant/chat?session=${encodeURIComponent(this.canvas.sessionId)}`, new AbortController().signal, { ...input, requestId: this.retry.id })
+      if (!reply.ok) throw new Error(reply.error)
+      this.canvas.acceptAssistantCanvas(reply.value)
+      this.retry = undefined
+      this.set({ draft: this.state.draft === draft ? '' : this.state.draft, references: [] }); this.persist()
+      return true
+    } catch (error) { this.set({ error: errorText(error, '提交状态未知，请刷新画布确认。再次发送相同内容不会重复执行。') }); return false }
+    finally { this.set({ sending: false }) }
+  }
+  async decide(id: string, decision: 'confirm' | 'cancel' | 'undo' | 'stop') {
+    if (this.state.sending) return
+    this.set({ sending: true, error: undefined })
+    try {
+      await this.canvas.flushEditors()
+      const reply = await this.fetcher<Canvas>(`${ROUTE}/assistant/action?session=${encodeURIComponent(this.canvas.sessionId)}`, new AbortController().signal, { id, decision })
+      if (!reply.ok) throw new Error(reply.error)
+      this.canvas.acceptAssistantCanvas(reply.value)
+    } catch (error) { this.set({ error: errorText(error, '操作失败，请刷新画布确认。') }) }
+    finally { this.set({ sending: false }) }
+  }
+}
+
 export class Controller extends Emitter<State> {
+  account?: AccountController
+  setAccount(auth: AccountUI): void { this.set({ auth }) }
   updateManager?: PluginUpdateManager
   private refreshRequest: AbortController | undefined
   private models = new Map<string, CanvasModel>()
+  private assistants = new Map<string, AssistantClient>()
   private active: Record<string, PendingGeneration[]> = {}
   private activeListeners = new Set<() => void>()
   private watchers = 0
@@ -355,9 +512,29 @@ export class Controller extends Emitter<State> {
   constructor(private readonly credentials: () => CredentialsPort, private readonly fetcher: Fetcher = request) {
     super({ loading: true, keyBusy: false, settingsBusy: false })
   }
+  async assistantModels(signal: AbortSignal): Promise<AssistantModelsReply> {
+    const reply = await this.fetcher<AssistantModelsReply>(`${ROUTE}/assistant/models`, signal)
+    if (!reply.ok) throw new Error(reply.error)
+    return reply.value
+  }
+  async assistantSettings(signal: AbortSignal): Promise<AssistantSettingsReply> {
+    const reply = await this.fetcher<AssistantSettingsReply>(`${ROUTE}/assistant/settings`, signal)
+    if (!reply.ok) throw new Error(reply.error)
+    return reply.value
+  }
+  async saveAssistantModel(selection: AssistantModelSelection, signal: AbortSignal): Promise<AssistantSettingsReply> {
+    const reply = await this.fetcher<AssistantSettingsReply>(`${ROUTE}/assistant/settings`, signal, selection)
+    if (!reply.ok) throw new Error(reply.error)
+    return reply.value
+  }
+  assistant(sessionId: string): AssistantClient {
+    let assistant = this.assistants.get(sessionId)
+    if (!assistant) { assistant = new AssistantClient(this.canvas(sessionId), this.fetcher); this.assistants.set(sessionId, assistant) }
+    return assistant
+  }
   canvas(sessionId: string): CanvasModel {
     let model = this.models.get(sessionId)
-    if (!model) { model = new CanvasModel(sessionId, this.fetcher, () => { void this.attach() }); this.models.set(sessionId, model) }
+    if (!model) { model = new CanvasModel(sessionId, this.fetcher, () => { void this.attach(true) }); this.models.set(sessionId, model) }
     return model
   }
   async removeCanvases(entries: readonly CanvasEntry[]): Promise<Array<{ entry: CanvasEntry; error: string }>> {
@@ -380,14 +557,17 @@ export class Controller extends Emitter<State> {
     await this.attach()
     return failed
   }
-  async attach(): Promise<void> {
+  async attach(background = false): Promise<void> {
     this.refreshRequest?.abort()
     const control = new AbortController(); this.refreshRequest = control
-    this.set({ loading: true })
+    if (!background || !this.state.catalog) this.set({ loading: true })
     try {
       const reply = await this.fetcher<Catalog>(ROUTE, control.signal)
       if (control.signal.aborted || this.disposed) return
       if (!reply.ok) throw new Error(reply.error)
+      if (reply.value.active && JSON.stringify(reply.value.active) !== JSON.stringify(this.active)) {
+        this.active = reply.value.active; this.activeListeners.forEach(l => l())
+      }
       this.set({ catalog: reply.value, error: undefined })
     } catch (error) { if (!control.signal.aborted) this.set({ error: errorText(error, '读取配置失败。') }) }
     finally { if (this.refreshRequest === control) { this.refreshRequest = undefined; this.set({ loading: false }) } }
@@ -460,5 +640,5 @@ export class Controller extends Emitter<State> {
     } catch (error) { this.set({ error: errorText(error, '移除失败。') }) }
     finally { this.set({ keyBusy: false }) }
   }
-  override dispose() { clearInterval(this.watchTimer); this.activeListeners.clear(); this.refreshRequest?.abort(); for (const m of this.models.values()) m.dispose(); this.models.clear(); super.dispose() }
+  override dispose() { clearInterval(this.watchTimer); this.activeListeners.clear(); this.refreshRequest?.abort(); for (const a of this.assistants.values()) a.dispose(); this.assistants.clear(); for (const m of this.models.values()) m.dispose(); this.models.clear(); super.dispose() }
 }

@@ -4,7 +4,7 @@ import type Konva from 'konva'
 import { Group, Image as KImage, Layer, Rect, Stage } from 'react-konva'
 import type { CanvasItem, Composition } from '../shared/types.js'
 import { isBoard, labelOf } from '../shared/types.js'
-import type { CanvasModel, PendingView } from './controller.js'
+import type { AssistantClient, CanvasModel, PendingView } from './controller.js'
 import { imageUrl } from './controller.js'
 import type { LayerQuote } from '../shared/types.js'
 import type { ConversationActions, Outcome } from './handoff.js'
@@ -106,8 +106,10 @@ function PendingCard({ pending, rect }: { pending: PendingView; rect: { left: nu
   </div>
 }
 const EXAMPLES = ['热带雨林垂直分层剖面图，教材插画风格，标注每层高度和代表物种', '一只坐在苔藓石头上的红眼树蛙，自然博物水彩风格，浅色背景', '细胞有丝分裂各时期的示意图，扁平矢量风格，白色背景']
-export function CanvasView({ model, active = true, conversation, defaultSize, initialTool, initialCompositionId }: {
+export function CanvasView({ model, active = true, conversation, defaultSize, initialTool, initialCompositionId, assistant, onAssistantRequested }: {
   model: CanvasModel; active?: boolean
+  assistant?: AssistantClient | undefined
+  onAssistantRequested?: (() => void) | undefined
   /** Absent for a standalone canvas: no conversation can read its items. */
   conversation?: ConversationActions | undefined
   defaultSize?: string | undefined
@@ -117,13 +119,24 @@ export function CanvasView({ model, active = true, conversation, defaultSize, in
   const state = useSyncExternalStore(model.subscribe, model.getSnapshot)
   const inConversation = !isBoard(model.sessionId)
   const bottomControls = useRef<HTMLDivElement>(null), [bottomSpace, setBottomSpace] = useState(0)
-  const bottom = Math.max(inConversation ? 72 : BOTTOM, bottomSpace)
+  const bottom = Math.max(assistant ? 30 : inConversation ? 72 : BOTTOM, bottomSpace)
   const items = useMemo(() => state.canvas?.items.filter(i => i.role !== 'layer' && !i.superseded) ?? [], [state.canvas])
   const compositions = useMemo(() => state.canvas?.compositions ?? [], [state.canvas])
   const allBoxes = useMemo(() => [...items, ...compositions.map(compositionBox)], [items, compositions])
   const host = useRef<HTMLDivElement>(null), stage = useRef<Konva.Stage>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
-  const [view, setView] = useState<View>({ x: 0, y: 0, scale: 0.3 })
+  const [view, updateView] = useState<View>({ x: 0, y: 0, scale: 0.3 })
+  const fitTarget = useRef<Box>()
+  const setView = (update: (view: View) => View) => { fitTarget.current = undefined; updateView(update) }
+  const fitTo = useCallback((box: Box) => {
+    fitTarget.current = box
+    if (size.width && size.height) updateView(fit(box, size.width, size.height, bottom, TOP))
+  }, [size, bottom])
+  // Keep automatic framing valid throughout a sidebar transition. Manual pan or
+  // zoom cancels this behavior so resizing never resets the user's chosen view.
+  useLayoutEffect(() => {
+    if (fitTarget.current && size.width && size.height) updateView(fit(fitTarget.current, size.width, size.height, bottom, TOP))
+  }, [size, bottom])
   const [selected, setSelected] = useState<string | undefined>(initialCompositionId), [hovered, setHovered] = useState<string | undefined>()
   const [editing, setEditing] = useState(false), [confirming, setConfirming] = useState(false)
   const [prompt, setPrompt] = useState('')
@@ -198,8 +211,8 @@ export function CanvasView({ model, active = true, conversation, defaultSize, in
   }, [items, allBoxes, state.pending, slot])
   const fitAll = useCallback((extra: Box[] = []) => {
     const box = bounds([...allBoxes, ...extra])
-    if (box && size.width && size.height) setView(fit(box, size.width, size.height, bottom, TOP))
-  }, [allBoxes, size, bottom])
+    if (box) fitTo(box)
+  }, [allBoxes, fitTo])
   useEffect(() => { if (!fitted.current && allBoxes.length && size.width) { fitted.current = true; fitAll() } }, [allBoxes, size, fitAll])
   // Newly arrived results (from this view or the conversation) are revealed and selected.
   useEffect(() => {
@@ -209,7 +222,7 @@ export function CanvasView({ model, active = true, conversation, defaultSize, in
     if (seen.current !== undefined && key !== seen.current && entries.length) {
       const known = new Set(seen.current.split(',')), fresh = entries.filter(i => !known.has(i.id))
       // Reveal what just arrived at a readable size; the fit button still shows everything.
-      if (fresh.length) { const box = bounds(fresh); if (box && size.width) setView(fit(box, size.width, size.height, bottom, TOP)); setSelected(fresh.at(-1)!.id); setSelectedLayers([]); setEditing(false) }
+      if (fresh.length) { const box = bounds(fresh); if (box) fitTo(box); setSelected(fresh.at(-1)!.id); setSelectedLayers([]); setEditing(false) }
     }
     seen.current = key
   }, [items, compositions, fitAll, state.canvas, size])
@@ -238,6 +251,14 @@ export function CanvasView({ model, active = true, conversation, defaultSize, in
   const layerState = useSyncExternalStore(layerEditor?.subscribe ?? noSubscribe, layerEditor?.getSnapshot ?? noSnapshot)
   // Scene history owns the layers; layout history owns the artboard's position.
   const composition = layerState && savedComposition ? { ...layerState.composition, x: savedComposition.x, y: savedComposition.y } : savedComposition
+  useEffect(() => {
+    assistant?.setSelection({ itemIds: item ? [item.id] : [], ...(savedComposition ? { compositionId: savedComposition.id, layerIds: selectedLayers } : {}) })
+  }, [assistant, item?.id, savedComposition?.id, selectedLayers])
+  useEffect(() => {
+    if (!state.revealId) return
+    const target = items.find(i => i.id === state.revealId) ?? compositions.find(c => c.id === state.revealId)
+    if (target) { setSelected(target.id); setSelectedLayers([]); fitTo(target) }
+  }, [state.revealId])
   const chosenLayers = composition?.layers.filter(l => selectedLayers.includes(l.id) && !l.hidden) ?? []
   const editableLayers = chosenLayers.filter(l => !l.locked)
   const selectLayer = (id: string, layerId?: string, append = false) => {
@@ -336,6 +357,7 @@ export function CanvasView({ model, active = true, conversation, defaultSize, in
     else if (tool === 'reference' || tool === 'sketch') {
       const description = referencePrompt(tool)
       if (inConversation) void handoff(conversation ? () => conversation.prompt(`${referenceText(source)}\n${description}`) : undefined, '参考图已加入对话，请补充内容后发送')
+      else if (assistant) { assistant.compose(description, [source.id]); onAssistantRequested?.() }
       else { setReferenceSource({ item: source, kind: tool }); setPrompt(description); requestAnimationFrame(() => host.current?.querySelector<HTMLTextAreaElement>('.sd-composer textarea')?.focus()) }
     }
   }
@@ -344,6 +366,7 @@ export function CanvasView({ model, active = true, conversation, defaultSize, in
     if (tool === 'generate') {
       setReferenceSource(undefined); setEditing(false)
       if (inConversation) void handoff(conversation?.focus, '请在对话输入框描述科研插图')
+      else if (assistant) { assistant.focus(); onAssistantRequested?.() }
       else {
         host.current?.querySelector<HTMLTextAreaElement>('.sd-composer textarea')?.focus()
         flash(ILLUSTRATION_PROMPT_HINT)
@@ -406,6 +429,7 @@ export function CanvasView({ model, active = true, conversation, defaultSize, in
   }
   const startEdit = () => {
     setConfirming(false)
+    if (assistant && item) { assistant.compose('修改这张图：', [item.id]); onAssistantRequested?.(); return }
     if (inConversation) { if (item) void handoff(conversation && (() => conversation.edit(item)), '已引用图片，请在对话中描述修改要求'); return }
     setEditing(true); requestAnimationFrame(() => host.current?.querySelector<HTMLTextAreaElement>('.sd-composer textarea')?.focus())
   }
@@ -449,19 +473,27 @@ export function CanvasView({ model, active = true, conversation, defaultSize, in
   const toolbarTop = composition && layerPanel ? viewControlsBottom + 6 : box ? (labelTop - toolbarHeight - 10 >= viewControlsBottom ? labelTop - toolbarHeight - 10 : Math.min(Math.max(labelTop + 26, box.top + box.height + 10), Math.max(viewControlsBottom, size.height - bottom - toolbarHeight - 12))) : 0
   const labelWidth = box ? Math.min(Math.max(box.width, 180), size.width - 16) : 0
   const waiting = state.pending.some(p => p.key.startsWith('local-'))
+  const layerTasks = state.canvas?.layerTasks?.filter(task => task.error) ?? []
   const reviewWarning = item?.warnings?.join('；')
   const error = operationError || layerState?.error || state.error, toast = notice || (reviewWarning ? undefined : state.message)
   const dots = Math.max(8, 24 * view.scale)
   const empty = !items.length && !compositions.length && !state.pending.length && !state.loading
   if (opened) return <LayerEditor key={opened.id} model={model} initial={opened} initialSelectedId={editorFocus} conversation={conversation} onOpenCopy={setEditorId} onClose={() => { setEditorId(undefined); setEditorFocus(undefined); setSelected(opened.id) }}/>
   return <div className="sd-canvas-shell">
-    {state.canvas?.layerTasks?.filter(task => task.error).map(task => {
-      const recovering = state.pending.some(p => p.key === task.id)
-      return <div key={task.id} className="sd-alert" role="status">
-      <span>{recovering ? '正在取回分层结果，请稍候。' : task.error}</span> <button className="sd-button" disabled={recovering} onClick={() => { setOperationError(''); void model.refresh(task.id) }}>取回分层结果</button>
-      <button className="sd-button" disabled={state.pending.some(p => p.key === task.id)} onClick={() => { void model.dismissLayerTask(task.id) }}>移除取回记录</button>
-    </div>
-    })}
+    {layerTasks.length > 0 && <div className="sd-layer-recoveries" aria-label="待取回的分层任务">
+      {layerTasks.map(task => {
+        const recovering = state.pending.some(p => p.key === task.id), removing = state.dismissingLayerTasks?.includes(task.id)
+        return <div key={task.id} className="sd-alert sd-layer-recovery" role="status" aria-busy={recovering || removing}>
+          <span>{removing ? '正在移除取回记录，请稍候。' : recovering ? '正在取回分层结果，请稍候。' : task.error}</span>
+          <div className="sd-layer-recovery-actions">
+            <button type="button" className="sd-button" disabled={recovering || removing} onClick={() => { setOperationError(''); void model.refresh(task.id) }}>取回分层结果</button>
+            <button type="button" className="sd-button" disabled={recovering || removing} onClick={() => { setOperationError(''); void model.dismissLayerTask(task.id) }}>移除取回记录</button>
+          </div>
+        </div>
+      })}
+    </div>}
+    <div className="sd-canvas" data-mode={inConversation ? 'conversation' : 'board'} ref={host} tabIndex={0} onKeyDown={onKey} onKeyUp={e => { if (e.code === 'Space') setSpace(false) }}
+    style={{ backgroundSize: `${dots}px ${dots}px`, backgroundPosition: `${view.x}px ${view.y}px`, cursor: panning ? 'grab' : 'default' }}>
     <div className="sd-canvas-bar" ref={viewControls}>
       <div className="sd-research-actions">
         <button type="button" className="sd-button" disabled={operationBusy} onClick={() => setToolMenu(true)} aria-haspopup="dialog">科研工具</button>
@@ -482,8 +514,6 @@ export function CanvasView({ model, active = true, conversation, defaultSize, in
         <button onClick={() => fitAll()} title="适应窗口 (⌘0)" aria-label="适应窗口"><FitIcon/></button>
       </div>
     </div>
-    <div className="sd-canvas" data-mode={inConversation ? 'conversation' : 'board'} ref={host} tabIndex={0} onKeyDown={onKey} onKeyUp={e => { if (e.code === 'Space') setSpace(false) }}
-    style={{ backgroundSize: `${dots}px ${dots}px`, backgroundPosition: `${view.x}px ${view.y}px`, cursor: panning ? 'grab' : 'default' }}>
     {size.width > 0 ? <Stage ref={stage} width={size.width} height={size.height} x={view.x} y={view.y} scaleX={view.scale} scaleY={view.scale}
       draggable={panning} onWheel={onWheel}
       onMouseDown={startMarquee} onTouchStart={startMarquee}
@@ -502,11 +532,11 @@ export function CanvasView({ model, active = true, conversation, defaultSize, in
     {empty ? <div className="sd-empty">
       <div className="sd-empty-icon"><ImageIcon size={22}/></div>
       <strong>{inConversation ? '这个对话的画布' : '新画布'}</strong>
-      <p>{inConversation ? '在对话中描述画面，生成的图片会出现在这里。选中图片后可回到同一个对话继续修改。' : '描述你想要的画面，生成第一张图。这个画布不属于任何对话。'}</p>
-      <div className="sd-examples">{EXAMPLES.map(x => <button key={x} type="button" onClick={() => {
+      <p>{inConversation ? '在对话中描述画面，生成的图片会出现在这里。选中图片后可回到同一个对话继续修改。' : assistant ? '在右侧助手描述想画的内容。' : '描述你想要的画面，生成第一张图。这个画布不属于任何对话。'}</p>
+      {!assistant ? <div className="sd-examples">{EXAMPLES.map(x => <button key={x} type="button" onClick={() => {
         if (inConversation) void handoff(conversation && (() => conversation.prompt(x)), '示例已填入对话，可修改后发送')
         else { setPrompt(x); host.current?.querySelector<HTMLTextAreaElement>('.sd-composer textarea')?.focus() }
-      }}>{x}</button>)}</div>
+      }}>{x}</button>)}</div> : null}
     </div> : null}
     {item && box ? <>
       <div className="sd-label" style={{ left: inside(box.left, labelWidth), top: labelTop, width: labelWidth }}>
@@ -529,7 +559,7 @@ export function CanvasView({ model, active = true, conversation, defaultSize, in
           <button disabled={operationBusy || state.pending.some(p => p.parentId === item.id)} onClick={() => setEditSource(item)} title="去背景、涂抹消除、扩图、变清晰">AI 处理</button>
           <button disabled={operationBusy} onClick={() => { void createBoard() }} title="创建可添加文字与图形的画板，不调用模型">加文字 / 图形</button>
           {inConversation ? <button onClick={() => { void handoff(conversation && (() => conversation.reference(item)), '已引用到对话输入框') }} title="引用到对话输入框"><QuoteIcon/>引用</button>
-            : <button disabled={composerRefs.some(r => r.id === item.id) || composerRefs.length >= MAX_COMPOSER_REFS} onClick={() => setExtraRefs(v => [...v, item])} title="加入输入框作为参考图，最多 10 张，提示词中可称为图1、图2…"><PlusIcon/>加入参考</button>}
+            : <button disabled={composerRefs.some(r => r.id === item.id) || composerRefs.length >= MAX_COMPOSER_REFS} onClick={() => { if (assistant) { assistant.reference(item.id); onAssistantRequested?.() } else setExtraRefs(v => [...v, item]) }} title={assistant ? "加入助手参考图，最多 4 张" : "加入输入框作为参考图，最多 10 张"}><PlusIcon/>加入参考</button>}
           <span className="sd-float-sep"/>
           <a href={imageUrl(model.sessionId, item.id, true)} download={`${labelOf(item)}.png`} title="下载原图" aria-label="下载"><DownloadIcon/></a>
           <button onClick={() => setConfirming(true)} title="删除" aria-label="删除"><TrashIcon/></button>
@@ -575,7 +605,7 @@ export function CanvasView({ model, active = true, conversation, defaultSize, in
       {error ? <div className="sd-error" role="alert"><span>{error}</span>{layerState?.error ? <button type="button" className="sd-button" disabled={layerState.saving} onClick={() => { void layerEditor?.flush() }}>重试保存</button> : <button type="button" className="sd-icon-button sd-icon-small" onClick={() => { model.dismiss(); setOperationError('') }} aria-label="关闭"><CloseIcon size={12}/></button>}</div> : null}
       {composition ? <div className="sd-inline-hint">{chosenLayers.length ? `已选择 ${chosenLayers.length} 个图层 · Shift 多选` : '点击图层编辑 · 从空白处拖动框选'} · 空格平移</div> : null}
       {reviewWarning ? <div className="sd-review-warning" role="status">{reviewWarning}</div> : null}
-      {inConversation ? <><TemplateButton open={templatePicker} disabled={operationBusy} onClick={() => setTemplatePicker(true)}/><button className="sd-conversation-link" onClick={() => { void handoff(conversation?.focus, '请在对话输入框继续描述') }}><QuoteIcon size={14}/>回到对话继续描述</button></> : <Composer value={prompt} onChange={setPrompt} onSubmit={submit} onStop={() => model.cancel()} onUpload={upload} uploading={uploading} waiting={waiting} autoFocus={empty && active}
+      {inConversation ? <><TemplateButton open={templatePicker} disabled={operationBusy} onClick={() => setTemplatePicker(true)}/><button className="sd-conversation-link" onClick={() => { void handoff(conversation?.focus, '请在对话输入框继续描述') }}><QuoteIcon size={14}/>回到对话继续描述</button></> : assistant ? null : <Composer value={prompt} onChange={setPrompt} onSubmit={submit} onStop={() => model.cancel()} onUpload={upload} uploading={uploading} waiting={waiting} autoFocus={empty && active}
         placeholder={editing ? '描述要修改的地方，以及需要保持不变的部分…' : '描述你想生成的画面…'}
         context={composerRefs.length ? <span className="sd-context-refs">{composerRefs.map((r, i) => <span key={r.id} className="sd-context-chip"><img src={imageUrl(model.sessionId, r.id)} alt=""/>{composerRefs.length > 1 ? `图${i + 1} · ` : ''}{i === 0 && referenceSource ? (referenceSource.kind === 'sketch' ? '草图' : '参考') : i === 0 && editing ? '编辑' : '参考'} · {labelOf(r)}{r.id !== mainRef?.id ? <button type="button" className="sd-icon-button sd-icon-small" aria-label={`移除参考图 ${labelOf(r)}`} onClick={() => setExtraRefs(v => v.filter(x => x.id !== r.id))}><CloseIcon size={10}/></button> : null}</span>)}</span> : undefined}
         onClearContext={() => { setEditing(false); if (referenceSource && prompt === referencePrompt(referenceSource.kind)) setPrompt(''); setReferenceSource(undefined); setExtraRefs([]) }}

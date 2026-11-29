@@ -27,8 +27,17 @@ export class Seedream {
   private inflight = new Map<string, PendingGeneration[]>()
   private canvasJobs = new Map<string, number>()
   private deleting = new Set<string>()
+  private queues = new Map<string, Promise<unknown>>()
   private editRequests = new Map<string, { fingerprint: string; promise: Promise<ImageEditResult>; settled: boolean }>()
   constructor(readonly client: AI4ScholarClient, readonly store: CanvasStore) {}
+  /** Coordinate task admission and persistence, never the network wait itself. */
+  private serial<T>(sessionId: string, run: () => Promise<T>): Promise<T> {
+    const previous = this.queues.get(sessionId) ?? Promise.resolve()
+    const next = previous.catch(() => undefined).then(run)
+    this.queues.set(sessionId, next)
+    void next.finally(() => { if (this.queues.get(sessionId) === next) this.queues.delete(sessionId) }).catch(() => {})
+    return next
+  }
   async layerQuote(maxImages: number): Promise<LayerQuote> {
     if (!Number.isInteger(maxImages) || maxImages < 2 || maxImages > 100) throw new Error('分层张数须为 2–100。')
     return this.client.quote(maxImages)
@@ -37,7 +46,7 @@ export class Seedream {
   /** Sessions with a generation running now, for the client to open their canvas. */
   active(): Record<string, PendingGeneration[]> { return Object.fromEntries(this.inflight) }
   // Reference loading and image preparation also use the canvas, before a job has a progress card.
-  private async runCanvasJob<T>(sessionId: string, run: () => Promise<T>): Promise<T> {
+  async runCanvasJob<T>(sessionId: string, run: () => Promise<T>): Promise<T> {
     if (this.deleting.has(sessionId)) throw new CanvasDeleteConflict('画布正在删除。')
     this.canvasJobs.set(sessionId, (this.canvasJobs.get(sessionId) ?? 0) + 1)
     try { return await run() }
@@ -52,12 +61,24 @@ export class Seedream {
     if (this.canvasJobs.has(sessionId) || this.pending(sessionId).length) throw new CanvasDeleteConflict('画布中有任务正在进行，请等待结果保存后再删除。')
     this.deleting.add(sessionId)
     try {
-      const empty = await this.store.removeCanvas(sessionId, revision)
-      for (const key of this.editRequests.keys()) {
-        if (key.startsWith(sessionId + ':')) this.editRequests.delete(key)
-      }
-      return empty
+      return await this.serial(sessionId, async () => {
+        // A recovery already holding the lock may have become active while deletion queued.
+        if (this.canvasJobs.has(sessionId) || this.pending(sessionId).length) throw new CanvasDeleteConflict('画布中有任务正在进行，请等待结果保存后再删除。')
+        const empty = await this.store.removeCanvas(sessionId, revision)
+        for (const key of this.editRequests.keys()) {
+          if (key.startsWith(sessionId + ':')) this.editRequests.delete(key)
+        }
+        return empty
+      })
     } finally { this.deleting.delete(sessionId) }
+  }
+  dismissLayerTask(sessionId: string, taskId: string): Promise<Canvas> {
+    return this.serial(sessionId, async () => {
+      if (this.deleting.has(sessionId)) throw new CanvasDeleteConflict('画布正在删除。')
+      const task = (await this.store.get(sessionId)).layerTasks?.find(job => job.id === taskId)
+      if (!task?.error || this.pending(sessionId).some(job => job.key === taskId)) throw new Error('只能移除已停止取回的任务记录。')
+      return this.store.setLayerTask(sessionId, task, true)
+    })
   }
   async generationDefaults(sessionId: string, settings: { size: string; watermark: boolean }) {
     const canvas = await this.store.get(sessionId)
@@ -127,22 +148,28 @@ export class Seedream {
     return this.runCanvasJob(sessionId, () => this.performDecomposition(sessionId, input, signal))
   }
   private async performDecomposition(sessionId: string, input: DecomposeInput, signal: AbortSignal) {
-    const refs = await this.resolve(sessionId, [input.image], false), sourceId = refs.items[0]!
-    const canvas = await this.store.get(sessionId), source = canvas.items.find(i => i.id === sourceId)!
     const id = input.requestId ?? randomUUID()
-    const fingerprint = createHash('sha256').update(JSON.stringify([sourceId,input.prompt,input.maxImages,input.size,input.watermark])).digest('hex')
-    const previous = canvas.compositions?.find(c => c.layerTask?.id === id)
-    if (previous) {
-      if (previous.layerTask?.fingerprint !== fingerprint) throw new Error('分层任务编号已用于其他参数。')
-      return { canvas, composition: previous, items: canvas.items.filter(item => item.role === 'layer' && previous.layers.some(layer => layer.assetId === item.id)) }
-    }
-    if (this.pending(sessionId).some(p => p.key === id)) throw new Error('该分层任务正在进行，请在画布查看进度。')
-    const saved = canvas.layerTasks?.find(job => job.id === id)
-    if (saved && saved.fingerprint !== fingerprint) throw new Error('分层任务编号已用于其他参数。')
-    if (source.width * source.height < 262144 || source.width * source.height > 36000000) throw new Error('分层输入图片总像素须在 512×512 到 6000×6000 之间。')
-    signal.throwIfAborted()
-    const entry: PendingGeneration = { key: id, prompt: `分图层 · ${source.title}`, size: `${source.width}x${source.height}`, parentId: sourceId, startedAt: new Date().toISOString() }
-    this.inflight.set(sessionId, [...this.pending(sessionId), entry])
+    const prepared = await this.serial(sessionId, async () => {
+      const refs = await this.resolve(sessionId, [input.image], false), sourceId = refs.items[0]!
+      const fingerprint = createHash('sha256').update(JSON.stringify([sourceId,input.prompt,input.maxImages,input.size,input.watermark])).digest('hex')
+      const canvas = await this.store.get(sessionId), source = canvas.items.find(i => i.id === sourceId)
+      const previous = canvas.compositions?.find(c => c.layerTask?.id === id)
+      if (previous) {
+        if (previous.layerTask?.fingerprint !== fingerprint) throw new Error('分层任务编号已用于其他参数。')
+        return { result: { canvas, composition: previous, items: canvas.items.filter(item => item.role === 'layer' && previous.layers.some(layer => layer.assetId === item.id)) } }
+      }
+      if (this.pending(sessionId).some(p => p.key === id)) throw new Error('该分层任务正在进行，请在画布查看进度。')
+      const saved = canvas.layerTasks?.find(job => job.id === id)
+      if (saved && saved.fingerprint !== fingerprint) throw new Error('分层任务编号已用于其他参数。')
+      if (!source) throw new Error('分层原图已被删除。')
+      if (source.width * source.height < 262144 || source.width * source.height > 36000000) throw new Error('分层输入图片总像素须在 512×512 到 6000×6000 之间。')
+      signal.throwIfAborted()
+      const entry: PendingGeneration = { key: id, prompt: `分图层 · ${source.title}`, size: `${source.width}x${source.height}`, parentId: sourceId, startedAt: new Date().toISOString() }
+      this.inflight.set(sessionId, [...this.pending(sessionId), entry])
+      return { entry, saved, refs, sourceId, fingerprint }
+    })
+    if (prepared.result) return prepared.result
+    const { entry, saved, refs, sourceId, fingerprint } = prepared
     try {
       // A submitted task may already be billed even if its response was lost.
       if (saved) return await this.importTask(sessionId, saved)
@@ -157,7 +184,7 @@ export class Seedream {
         })
       } catch (error) {
         const rejected = error instanceof AI4ScholarError && (error.status < 500 || error.code === 'LAYER_PACKAGE_UNAVAILABLE')
-        await this.store.setLayerTask(sessionId, { ...job, error: error instanceof Error ? error.message : '分层提交未确认' }, rejected)
+        await this.serial(sessionId, () => this.store.setLayerTask(sessionId, { ...job, error: error instanceof Error ? error.message : '分层提交未确认' }, rejected, { existingOnly: true }))
         // A timeout, connection loss, or upstream 5xx does not prove that the
         // paid task was rejected. Keep the same request id and poll it here;
         // never submit the billable request a second time.
@@ -173,25 +200,28 @@ export class Seedream {
   private async importTask(sessionId: string, job: SavedLayerTask) {
     try {
       const result = await this.client.waitForLayers(job.id)
-      return await this.store.addDecomposition(sessionId, job.sourceId, result.images, result.warnings, job.id, result.billing)
+      return await this.serial(sessionId, () => this.store.addDecomposition(sessionId, job.sourceId, result.images, result.warnings, job.id, result.billing))
     } catch (error) {
       const failed = error instanceof AI4ScholarError && error.code === 'LAYER_TASK_FAILED'
-      await this.store.setLayerTask(sessionId, { ...job, error: error instanceof Error ? error.message : '分层结果获取失败' }, failed)
+      await this.serial(sessionId, () => this.store.setLayerTask(sessionId, { ...job, error: error instanceof Error ? error.message : '分层结果获取失败' }, failed, { existingOnly: true }))
       throw error
     }
   }
-  /** Reopen only polls existing paid jobs, including after a host restart. */
-  resumeLayerTasks(canvas: Canvas, retryId: string | null = null) {
-    const sid = canvas.sessionId
-    if (this.deleting.has(sid)) return
-    for (const job of canvas.layerTasks ?? []) {
-      if ((job.error && job.id !== retryId) || this.pending(sid).some(p => p.key === job.id)) continue
-      this.inflight.set(sid, [...this.pending(sid), { key: job.id, parentId: job.sourceId, prompt: '取回分层结果', size: 'auto', startedAt: job.startedAt }])
-      void this.importTask(sid, job).catch(() => {}).finally(() => {
-        const rest = this.pending(sid).filter(p => p.key !== job.id)
-        if (rest.length) this.inflight.set(sid, rest); else this.inflight.delete(sid)
-      })
-    }
+  /** Reopen only polls existing paid jobs; a caller's old snapshot is never authoritative. */
+  resumeLayerTasks(session: string | Canvas, retryId: string | null = null) {
+    const sid = typeof session === 'string' ? session : session.sessionId
+    return this.serial(sid, async () => {
+      const canvas = await this.store.get(sid)
+      if (!this.deleting.has(sid)) for (const job of canvas.layerTasks ?? []) {
+        if ((job.error && job.id !== retryId) || this.pending(sid).some(p => p.key === job.id)) continue
+        this.inflight.set(sid, [...this.pending(sid), { key: job.id, parentId: job.sourceId, prompt: '取回分层结果', size: 'auto', startedAt: job.startedAt }])
+        void this.importTask(sid, job).catch(() => {}).finally(() => {
+          const rest = this.pending(sid).filter(p => p.key !== job.id)
+          if (rest.length) this.inflight.set(sid, rest); else this.inflight.delete(sid)
+        })
+      }
+      return { ...canvas, pending: this.pending(sid) }
+    })
   }
   /** A duplicate request id reuses its original result; it never starts another billable call. */
   async editImage(sessionId: string, input: ImageEditInput, signal: AbortSignal): Promise<ImageEditResult> {

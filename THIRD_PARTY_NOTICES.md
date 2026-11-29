@@ -35,4 +35,6 @@ The DeepSeek Harness module wrapper and host-integration interfaces follow the u
 
 [`assets/style-preview-provenance.json`](assets/style-preview-provenance.json) records the preview sources and individual terms. Bioicons references identified there as CC0 retain CC0; other preview metadata, including AI-generated samples, is preserved as recorded. The software license does not relabel these assets or grant rights the project does not own.
 
+[`assets/showcase-provenance.json`](assets/showcase-provenance.json) records the README gallery assets, their original generation sources and retained terms. Existing generated examples are reproduced without changes; the workspace image is a local UI demonstration.
+
 预览素材的来源及逐项许可见上述 provenance 文件。标注 CC0 的 Bioicons 参考素材继续适用 CC0；AI 生成样稿等其他素材的已有来源说明保留。本次软件换证不重写素材许可，也不授予项目未拥有的权利。

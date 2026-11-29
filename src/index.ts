@@ -1,3 +1,4 @@
+import { installAccount, resolveAccountToken } from './account/host.js'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -6,7 +7,7 @@ import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-commands'
-import { DEFAULT_WATERMARK, isAI4ScholarKey, KEY_REF, MODEL, SIZE_TIERS } from './shared/types.js'
+import { DEFAULT_WATERMARK, isAI4ScholarKey, KEY_REF, MODEL, SIZE_TIERS, ROUTE } from './shared/types.js'
 import type { SizeTier } from './shared/types.js'
 import { AI4ScholarClient } from './ai4scholar.js'
 import { CanvasStore } from './store.js'
@@ -27,7 +28,8 @@ export const Config: Schema<Config> = Schema.object({
 })
 export function apply(ctx: Context, config: Config): void {
   const ref = credentialRef(KEY_REF)
-  const resolveKey = async () => {
+  const account = installAccount(ctx, 'https://ai4scholar.net', `${ROUTE}/account`)
+  const legacyKey = async () => {
     const service = ctx.get('credentials')
     const value = service ? (await service.resolve(ref))?.value : process.env[ref]
     return value?.trim() || undefined
@@ -37,13 +39,15 @@ export function apply(ctx: Context, config: Config): void {
   const client = new AI4ScholarClient({
     timeoutMs: config.requestTimeoutMs ?? 360000,
     userAgent: `dsh-plotfig/${VERSION}`,
-    apiKey: resolveKey,
+    apiKey: minValidityMs => resolveAccountToken(account, legacyKey, minValidityMs),
   })
   const service = new Seedream(client, new CanvasStore(join(root, 'canvases')))
   applyTools(ctx, service, () => prefs.get())
   applyRoutes(ctx, service, prefs, async () => {
     const p = await prefs.get()
-    return { version: VERSION, provider: 'ai4scholar', configured: isAI4ScholarKey(await resolveKey()), keyRef: KEY_REF, model: MODEL, defaultSize: p.size, watermark: p.watermark }
+    const view = await account.view()
+    const keySource = view.status !== 'signed_out' ? 'account' : isAI4ScholarKey(await legacyKey()) ? 'shared' : 'none'
+    return { version: VERSION, keySource, provider: 'ai4scholar', configured: keySource === 'account' ? view.status === 'signed_in' : keySource === 'shared', keyRef: KEY_REF, model: MODEL, defaultSize: p.size, watermark: p.watermark }
   })
   ctx.systemPrompt.section({ name: 'seedream:workflow', order: 159, text: [
     'For /plotfig requests (also accepted as /seedream), use PlotFig tools so the result is saved to the current conversation’s canvas (right sidebar tab "PlotFig 画布"). Use seedream_generate to create images or edit by reference and seedream_canvas to list existing images.',

@@ -36,16 +36,16 @@ describe('canvas model', () => {
     expect(model.getSnapshot().pending).toHaveLength(0); expect(model.getSnapshot().canvas?.revision).toBe(1); expect(model.getSnapshot().message).toContain('计费')
   })
   it('shows generations started by the conversation and does not duplicate its own', async () => {
-    let pending = [{ key: 'h1', prompt: '对话里的图', startedAt: '' }]
+    let pending = [{ key: 'h1', prompt: '对话里的图', startedAt: '' }], current = canvas(1)
     let finish!: (v: unknown) => void
-    const fetcher = vi.fn(async (path: string) => path.includes('/generate') ? new Promise(r => { finish = r }) : { ok: true, value: { ...canvas(1), pending } }) as unknown as Fetcher
+    const fetcher = vi.fn(async (path: string) => path.includes('/generate') ? new Promise(r => { finish = r }) : { ok: true, value: { ...current, pending } }) as unknown as Fetcher
     const model = new Controller(() => port, fetcher).canvas('s')
     await model.refresh()
     expect(model.getSnapshot().pending.map(p => p.prompt)).toEqual(['对话里的图'])
     const mine = model.generate({ prompt: '画布里的图' })
     pending = [...pending, { key: 'h2', prompt: '画布里的图', startedAt: '' }]; await model.refresh()
     expect(model.getSnapshot().pending.map(p => p.prompt)).toEqual(['画布里的图', '对话里的图'])
-    pending = []; finish({ ok: true, value: { canvas: canvas(2, ['a']), created: ['a'] } }); await mine; await model.refresh()
+    pending = []; current = canvas(2, ['a']); finish({ ok: true, value: { canvas: current, created: ['a'] } }); await mine; await model.refresh()
     expect(model.getSnapshot().pending).toEqual([]); expect(model.getSnapshot().canvas?.items).toHaveLength(1)
   })
   it('shows layer recovery progress and clears it after the result is imported', async () => {
@@ -91,7 +91,7 @@ describe('canvas model', () => {
     await model.refresh()
     blockNext = true
     const poll = model.refresh()
-    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(calls.filter(path => path.includes('/canvas'))).toHaveLength(2))
     await model.refresh(id)
     expect(model.getSnapshot().pending).toEqual([expect.objectContaining({ key: id })])
     release({ ok: true, value: { ...failed, pending: [] } })

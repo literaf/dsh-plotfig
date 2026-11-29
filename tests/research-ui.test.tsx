@@ -44,11 +44,37 @@ describe('scientific workflow entry points', () => {
     try {
       await act(async () => { await h.model.refresh(); h.root.render(<CanvasView model={h.model}/>) })
       const retrieve = h.button('取回分层结果')
+      expect(h.node.querySelector('.sd-canvas-bar')?.parentElement).toBe(h.node.querySelector('.sd-canvas'))
+      expect(retrieve.closest('.sd-canvas')).toBeNull()
+      expect(h.button('移除取回记录').disabled).toBe(false)
       await act(async () => retrieve.click())
       expect(h.node.querySelector('[role=status]')?.textContent).toContain('正在取回分层结果')
       expect(retrieve.disabled).toBe(true)
+      expect(h.button('移除取回记录').disabled).toBe(true)
       expect(h.billable()).toHaveLength(0)
     } finally { await h.cleanup() }
+  })
+  it('locks both recovery actions during removal and unlocks them on failure without affecting other tasks', async () => {
+    const id = '33333333-3333-4333-8333-333333333333'
+    const task = { id, sourceId: source.id, startedAt: '2026-11-25T00:00:00.000Z', fingerprint: 'fingerprint', error: '分层结果待取回' }
+    const h = harness('board-ui', [source], [task, { ...task, id: '44444444-4444-4444-8444-444444444444' }])
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    try {
+      await act(async () => { await h.model.refresh(); h.root.render(<CanvasView model={h.model}/>) })
+      vi.mocked(h.fetcher).mockImplementationOnce((async () => { await gate; return { ok: false, error: '测试移除失败' } }) as Fetcher)
+      await act(async () => { h.button('移除取回记录').click(); h.button('移除取回记录').click() })
+      const alerts = h.node.querySelectorAll('.sd-layer-recovery')
+      expect(alerts[0]?.textContent).toContain('正在移除取回记录')
+      expect([...alerts[0]!.querySelectorAll('button')].every(button => button.disabled)).toBe(true)
+      expect([...alerts[1]!.querySelectorAll('button')].every(button => !button.disabled)).toBe(true)
+      expect(vi.mocked(h.fetcher).mock.calls.filter(([, , , method]) => method === 'PATCH')).toHaveLength(1)
+      await act(async () => { release(); await gate })
+      expect(h.node.textContent).toContain('测试移除失败')
+      expect(h.button('取回分层结果').disabled).toBe(false)
+      expect(h.button('移除取回记录').disabled).toBe(false)
+      expect(h.billable()).toHaveLength(0)
+    } finally { release(); await h.cleanup() }
   })
   it.each(['board-ui', 'session-ui'])('keeps keyboard focus in the illustration input after the tools menu closes: %s', async sessionId => {
     const h = harness(sessionId)

@@ -1,3 +1,4 @@
+import type { CanvasAssistant } from './shared/assistant.js'
 import { mkdir, readdir, readFile, writeFile, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -59,13 +60,21 @@ export class CanvasStore {
     await atomic(this.canvasPath(canvas.sessionId), JSON.stringify(canvas, null, 2) + '\n')
     return canvas
   }
+  updateAssistant(sessionId: string, change: (state: CanvasAssistant, canvas: Canvas) => void): Promise<Canvas> {
+    return this.serial(sessionId, async () => {
+      const canvas = await this.get(sessionId)
+      const state = canvas.assistant ??= { messages: [] }
+      change(state, canvas)
+      if (!canvas.title) canvas.title = state.messages.find(m => m.role === 'user')?.text.slice(0, 80) ?? '新画布'
+      return this.commit(canvas)
+    })
+  }
   readImage(sessionId: string, itemId: string): Promise<Buffer> { return readFile(this.imagePath(sessionId, itemId)) }
   removeCanvas(sessionId: string, expectedRevision: number): Promise<Canvas> {
     const directory = this.directory(sessionId)
     return this.serial(sessionId, async () => {
       const canvas = await this.get(sessionId)
-      if (canvas.layerTasks?.length) throw new CanvasDeleteConflict('还有待取回的分层结果，请先在画布中处理。')
-      const hasContent = canvas.items.length > 0 || !!canvas.compositions?.length
+      const hasContent = canvas.items.length > 0 || !!canvas.compositions?.length || !!canvas.layerTasks?.length || !!canvas.assistant?.messages.length
       if (!hasContent) return canvas
       if (canvas.revision !== expectedRevision) throw new CanvasDeleteConflict('画布内容已更新，请核对后重新删除。')
       const retired = directory + '.deleting'
@@ -191,9 +200,11 @@ export class CanvasStore {
       return this.commit(canvas)
     })
   }
-  async setLayerTask(sessionId: string, job: SavedLayerTask, remove = false) {
+  async setLayerTask(sessionId: string, job: SavedLayerTask, remove = false, options: { existingOnly?: boolean } = {}) {
     return this.serial(sessionId, async () => {
       const canvas = await this.get(sessionId)
+      // A late failure must not recreate a dismissed, completed or deleted task.
+      if (options.existingOnly && !canvas.layerTasks?.some(task => task.id === job.id && task.fingerprint === job.fingerprint)) return canvas
       const others = (canvas.layerTasks ?? []).filter(task => task.id !== job.id)
       if (!remove && !canvas.items.some(item => item.id === job.sourceId)) throw new Error('分层原图已被删除。')
       canvas.layerTasks = remove ? others : [...others, job]
@@ -242,7 +253,7 @@ export class CanvasStore {
       if (SESSION_ID.test(id)) await this.serial(id, () => rm(join(this.root, name), { recursive: true, force: true })).catch(() => {})
     }
     const wanted = new Set(include), all = [...new Set([...names, ...include])].filter(n => SESSION_ID.test(n))
-    const entries = await Promise.all(all.map(async n => { try { const c = await this.get(n); return c.items.length || c.compositions?.length || wanted.has(n) ? entryOf(c) : undefined } catch { return undefined } }))
+    const entries = await Promise.all(all.map(async n => { try { const c = await this.get(n); return c.items.length || c.compositions?.length || c.assistant?.messages.length || wanted.has(n) ? entryOf(c) : undefined } catch { return undefined } }))
     return entries.filter((e): e is CanvasEntry => !!e).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   }
 }

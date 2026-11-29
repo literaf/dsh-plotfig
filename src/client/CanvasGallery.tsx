@@ -48,7 +48,6 @@ export function CanvasGallery({ controller, catalog, library, showAll, openCanva
   const visible = library ? canvases : canvases.slice(0, RECENT_CANVASES)
   const blockedReason = (entry: CanvasEntry) => {
     if (catalog?.active?.[entry.sessionId]?.length) return '任务完成后可删除'
-    if (entry.hasPendingLayers) return '请先在画布中处理待取回的分层结果'
     return ''
   }
   const eligible = canvases.filter(entry => !blockedReason(entry))
@@ -122,6 +121,7 @@ export function CanvasGallery({ controller, catalog, library, showAll, openCanva
         <p>{confirm.length === 1 ? `确定删除「${confirm[0]!.title}」？` : `确定删除选中的 ${confirm.length} 个画布？`}</p>
         {confirm.length > 1 && <ul>{confirm.map(entry => <li key={entry.sessionId}>{entry.title}</li>)}</ul>}
         <p className="sd-delete-detail">画布中的图片和图层将一并永久删除。{confirm.some(entry => !isBoard(entry.sessionId)) && '原对话记录会保留。'}</p>
+        {confirm.some(entry => entry.hasPendingLayers) && <p className="sd-delete-detail">待取回的分层记录也会删除，之后无法从此画布取回结果；删除不会取消云端任务或退还已产生的费用。</p>}
         <div className="sd-delete-actions">
           <button type="button" className="sd-button" disabled={busy} onClick={() => setConfirm(undefined)}>取消</button>
           <button type="button" className="sd-button sd-delete-button" disabled={busy} onClick={() => void remove()}>{busy ? '删除中…' : '确认删除'}</button>

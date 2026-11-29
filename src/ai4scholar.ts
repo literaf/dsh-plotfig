@@ -1,3 +1,4 @@
+import { isAccountAccessToken } from './account/types.js'
 import { setTimeout as delay } from 'node:timers/promises'
 import { imageSize } from 'image-size'
 import { imageInfo, MAX_BYTES } from './image-data.js'
@@ -15,7 +16,7 @@ const origin = 'https://ai4scholar.net'
 const LAYER_SUBMIT_TIMEOUT_MS = 90000
 const layersPath = '/api/proxy/nano/layers'
 interface ClientOptions {
-  apiKey(): Promise<string | undefined>
+  apiKey(minValidityMs?: number): Promise<string | undefined>
   timeoutMs: number
   userAgent: string
   fetch?: typeof fetch
@@ -87,10 +88,10 @@ export class AI4ScholarClient {
   constructor(private readonly options: ClientOptions) {}
   private get fetch() { return this.options.fetch ?? fetch }
 
-  private async request(path: string, signal: AbortSignal, body?: unknown) {
-    const key = await this.options.apiKey()
-    if (!key) throw new AI4ScholarError('请在 PlotFig 设置中保存 AI4Scholar API Key。', 401, 'MISSING_API_KEY')
-    if (!isAI4ScholarKey(key)) throw new AI4ScholarError('请使用以 sk-user- 开头的 AI4Scholar API Key。', 401, 'INVALID_KEY')
+  private async request(path: string, signal: AbortSignal, body?: unknown, requestBudgetMs = 0) {
+    const key = await this.options.apiKey(requestBudgetMs + 60_000)
+    if (!key) throw new AI4ScholarError('请在 PlotFig 设置中登录 Ai4Scholar，或配置 API Key。', 401, 'MISSING_API_KEY')
+    if (!isAI4ScholarKey(key) && !isAccountAccessToken(key)) throw new AI4ScholarError('请使用以 sk-user- 开头的 AI4Scholar API Key。', 401, 'INVALID_KEY')
     signal.throwIfAborted()
     const response = await this.fetch(origin + path, {
       method: body === undefined ? 'GET' : 'POST', redirect: 'error', signal,
@@ -123,7 +124,7 @@ export class AI4ScholarClient {
     const capability = await this.quote(2, timeout)
     const available = isRecord(balance.credits) ? balance.credits.total_available : undefined
     return { ok: true, modelAvailable: capability.generationConfigured,
-      message: `AI4Scholar Key 有效${typeof available === 'number' ? `，可用余额 ${available} 积分` : ''}。${capability.generationConfigured ? 'Seedream 5.5 已配置。' : 'Seedream 5.5 尚未配置。'}` }
+      message: `AI4Scholar 连接正常${typeof available === 'number' ? `，可用余额 ${available} 积分` : ''}。${capability.generationConfigured ? 'Seedream 5.5 已配置。' : 'Seedream 5.5 尚未配置。'}` }
   }
 
   private async download(value: unknown, maxBytes = MAX_BYTES): Promise<GeneratedImage> {
@@ -161,12 +162,12 @@ export class AI4ScholarClient {
       model, action: input.images.length && !multiReferenceGemini ? 'edit' : 'generate', prompt: input.prompt, images: input.images,
       ...(model === MODEL ? { size: input.size, watermark: input.watermark, background: input.background }
         : { imageSize: input.size, aspectRatio: input.aspectRatio ?? 'auto' }),
-    })
+    }, this.options.timeoutMs)
     return { images: [await this.download(data.imageUrl, MAX_RESULT_BYTES)], ...(typeof data.creditCost === 'number' ? { creditCost: data.creditCost } : {}) }
   }
 
   async submitLayers(id: string, input: { image: string; prompt: string; size: string; watermark: boolean; maxImages: number; quotedCredits: number }) {
-    const data = await this.request(layersPath, AbortSignal.timeout(LAYER_SUBMIT_TIMEOUT_MS), { requestId: id, ...input })
+    const data = await this.request(layersPath, AbortSignal.timeout(LAYER_SUBMIT_TIMEOUT_MS), { requestId: id, ...input }, LAYER_SUBMIT_TIMEOUT_MS)
     if (data.taskId !== id) throw new Error(`分层提交未获确认，任务编号 ${id}。`)
   }
 
