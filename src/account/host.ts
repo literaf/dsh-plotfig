@@ -266,9 +266,17 @@ function registry(): WeakMap<object, Map<string, SharedAccount>> {
   const root = globalThis as unknown as Record<symbol, WeakMap<object, Map<string, SharedAccount>>>
   return root[REGISTRY] ??= new WeakMap()
 }
+/** `ctx.root` is experimental and some hosts treat it as an uninjected service.
+ * Follow the public fiber ancestry instead, retaining one registry per host even
+ * when the plugin that first opened a shared login is unloaded. */
+function accountHost(ctx: Context): Context {
+  let host = ctx
+  while ('fiber' in host && host.fiber?.runtime) host = host.fiber.parent
+  return host
+}
 /** Each independently installed plugin owns a route, while the host owns the grant and pending login. */
 export function installAccount(ctx: Context, origin: string, path = ACCOUNT_AUTH_ROUTE): AccountAuth {
-  const host = ctx.root ?? ctx
+  const host = accountHost(ctx)
   const normalized = authorizationOrigin(origin)
   const roots = registry()
   let accounts = roots.get(host)

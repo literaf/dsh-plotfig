@@ -32,12 +32,14 @@ export function Settings({ controller }: { controller: Controller }) {
   const [key, setKey] = useState('')
   const keyId = useId(), sizeId = useId()
   const c = state.catalog
+  const usingAccount = state.auth?.view?.status !== undefined && state.auth.view.status !== 'signed_out'
+  const showKey = !usingAccount && (c?.keySource === 'shared' || Boolean(state.auth?.error) || (!c && !state.loading))
   useEffect(() => { void controller.attach() }, [controller])
   return <section className="sd-settings" aria-label="PlotFig 设置">
     <div className="sd-settings-card sd-settings-account">
       <AccountPanel state={state.auth} controller={controller.account}/>
       {c?.configured && <div className="sd-settings-actions sd-settings-connection">
-        <span><span className="sd-status-dot" aria-hidden="true" data-ready={true}/>绘图服务</span>
+        <span><span className="sd-status-dot" aria-hidden="true" data-ready={true}/>{c.keySource === 'shared' ? 'API Key 已配置' : '绘图服务'}</span>
         <button type="button" className="sd-button" disabled={state.checkBusy} onClick={() => void controller.checkConnection()}><RefreshIcon size={14}/>{state.checkBusy ? '测试中…' : '测试连接'}</button>
       </div>}
     </div>
@@ -56,8 +58,8 @@ export function Settings({ controller }: { controller: Controller }) {
           onChange={e => void controller.saveSettings({ watermark: e.target.checked })}/>
       </label>
     </section>
-    <details className="sd-settings-card sd-settings-advanced"><summary><span className="sd-settings-glyph"><LockIcon size={18}/></span><span>高级设置<small>API Key</small></span><ChevronIcon size={16}/></summary>
-    <fieldset disabled={state.auth?.view?.status !== undefined && state.auth.view.status !== 'signed_out'}>
+    <details className="sd-settings-card sd-settings-advanced" open={showKey}><summary><span className="sd-settings-glyph"><LockIcon size={18}/></span><span>高级设置<small>API Key</small></span><ChevronIcon size={16}/></summary>
+    <fieldset disabled={usingAccount}>
       <div className="sd-settings-heading">
         <div className="sd-key-heading">
           <h2><label htmlFor={keyId}>AI4Scholar API Key</label></h2>
@@ -75,9 +77,9 @@ export function Settings({ controller }: { controller: Controller }) {
       }}>
         <input id={keyId} type="password" autoComplete="off" spellCheck={false} placeholder="sk-user-…" aria-describedby={keyId + '-note'}
           value={key} readOnly={state.keyBusy} onChange={e => setKey(e.target.value)}/>
-        <button type="submit" className="sd-button" disabled={!key.trim() || state.keyBusy || !c}>{state.keyBusy && key ? '保存中…' : '保存'}</button>
+        <button type="submit" className="sd-button" disabled={!key.trim() || state.keyBusy}>{state.keyBusy && key ? '保存中…' : '保存'}</button>
       </form>
-      <p className="sd-settings-note" id={keyId + '-note'}>网页登录优先。此备用密钥与 Ai4Scholar 共享。</p>
+      <p className="sd-settings-note" id={keyId + '-note'}>已有 API Key 可继续使用，无需网页登录。登录后优先使用账号；密钥与 Ai4Scholar 共享。</p>
       {c?.configured && <div className="sd-settings-actions">
         <button type="button" className="sd-button" disabled={state.keyBusy} onClick={() => void controller.removeKey()}>移除密钥</button>
       </div>}

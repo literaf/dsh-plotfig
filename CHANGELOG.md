@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.3 — 2026-11-29
+
+- Fix startup on Harness hosts that guard the experimental `ctx.root` property. Resolve the shared account through the host's fiber ancestry so both existing API Keys and shared sign-in remain available.
+- Keep API Key saving available through the host credentials service when PlotFig's local routes are unavailable. Show the key form for existing key users and account-service errors, and keep the local-service error visible after saving.
+- Explain that a non-JSON HTTP 404 comes from the local plugin service, with guidance to check plugin enablement and restart Harness after an update. Existing API Keys still work without shared-login support.
+
+- Validation: automated Node 22/24 regression checks, including guarded-root startup and native DSH UI bundles mounted in jsdom. No paid generation was performed for this patch; confirmation on the reporting user’s desktop remains pending.
+
 ## 0.7.2 — 2026-11-29
 
 - Keep the update dialog centered over the full workspace instead of letting the blurred header constrain and clip it.

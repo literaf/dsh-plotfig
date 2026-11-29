@@ -72,6 +72,9 @@ describe('AI4Scholar drawing contract', () => {
     }
     credentials = { resolve }
     network.mockClear()
+    expect(await (await routes.get('/api/seedream/account')!(new Request('http://host/api/seedream/account'))).json())
+      .toMatchObject({ ok: true, value: { available: false, status: 'signed_out' } })
+    expect(await catalog()).toMatchObject({ ok: true, value: { keySource: 'shared', configured: true } })
     expect(await generate()).toMatchObject({ ok: true })
     expect(new Set(resolve.mock.calls.map(([ref]) => ref))).toEqual(new Set(['AI4SCHOLAR_API_KEY']))
     expect(new Headers(network.mock.calls[1]?.[1]?.headers).get('Authorization')).toBe('Bearer sk-user-shared')

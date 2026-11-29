@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { Simulate } from 'react-dom/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Settings, Workspace } from '../src/client/Workspace.js'
-import { Controller } from '../src/client/controller.js'
+import { Controller, request } from '../src/client/controller.js'
 import type { Fetcher } from '../src/client/controller.js'
 
 vi.mock('../src/client/Canvas.js', () => ({ CanvasView: () => <div data-saved-canvas>本地画布编辑器</div> }))
@@ -42,6 +42,64 @@ it('saves the key from the form and offers connection testing and removal for th
     expect(node.querySelector('.sd-key-status')?.textContent).toBe('未登录')
     expect(node.querySelector('.sd-settings-actions')).toBeNull()
   } finally { await act(async () => root.unmount()); controller.dispose() }
+})
+
+describe('API Key settings when account or plugin routes are unavailable', () => {
+  it('keeps the host key form usable after a local 404 and preserves the service error after saving', async () => {
+    const network = vi.fn<typeof fetch>(async () => new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain' } }))
+    vi.stubGlobal('fetch', network)
+    const port = {
+      describe: vi.fn(async () => ({ configured: false, writable: true })),
+      set: vi.fn(async () => {}), unset: vi.fn(async () => {}),
+    }
+    const controller = new Controller(() => port, request)
+    controller.setAccount({ busy: false, error: 'UNAVAILABLE' })
+    const node = document.createElement('div'), root = createRoot(node)
+    try {
+      await act(async () => root.render(<Settings controller={controller}/>))
+      expect(node.querySelector<HTMLDetailsElement>('.sd-settings-advanced')?.open).toBe(true)
+      const alert = () => node.querySelector('.sd-alert[role="alert"]')?.textContent
+      expect(alert()).toContain('本地服务未连接（HTTP 404）')
+      expect(alert()).toContain('确认 PlotFig 已启用')
+      expect(alert()).toContain('完整退出并重新打开 DSH')
+      const field = node.querySelector<HTMLInputElement>('input[type="password"]')!
+      await act(async () => Simulate.change(field, { target: { value: 'sk-user-existing' } } as never))
+      expect(field.form!.querySelector<HTMLButtonElement>('button')!.disabled).toBe(false)
+      await act(async () => Simulate.submit(field.form!))
+      expect(port.set).toHaveBeenCalledExactlyOnceWith('AI4SCHOLAR_API_KEY', 'sk-user-existing')
+      expect(field.value).toBe('')
+      expect(node.textContent).toContain('API Key 已保存')
+      expect(alert()).toContain('本地服务未连接')
+      expect(controller.getSnapshot().catalog).toBeUndefined()
+      expect(network.mock.calls.every(call => !String(call[0]).includes('sk-user-existing'))).toBe(true)
+    } finally { await act(async () => root.unmount()); controller.dispose() }
+  })
+
+  it('still respects a read-only host key when the plugin catalog is unavailable', async () => {
+    const port = { describe: async () => ({ configured: true, writable: false }), set: vi.fn(), unset: vi.fn() }
+    const controller = new Controller(() => port, async () => { throw new Error('Local service unavailable') })
+    try {
+      await controller.attach()
+      expect(await controller.saveKey('sk-user-existing')).toBe(false)
+      expect(port.set).not.toHaveBeenCalled()
+      expect(controller.getSnapshot().error).toContain('只读来源')
+    } finally { controller.dispose() }
+  })
+
+  it('shows an existing API Key without requiring account grant support', async () => {
+    const fetcher = vi.fn(async () => ({ ok: true, value: { version: '0.7.2', keySource: 'shared', configured: true, defaultSize: '2K', watermark: false, canvases: [] } })) as unknown as Fetcher
+    const controller = new Controller(() => { throw new Error('Existing key does not need to be rewritten') }, fetcher)
+    controller.setAccount({ busy: false, view: { available: false, status: 'signed_out' } })
+    const node = document.createElement('div'), root = createRoot(node)
+    try {
+      await act(async () => root.render(<Settings controller={controller}/>))
+      expect(node.querySelector<HTMLDetailsElement>('.sd-settings-advanced')?.open).toBe(true)
+      expect(node.querySelector('fieldset')?.disabled).toBe(false)
+      expect(node.querySelector('.sd-settings-connection')?.textContent).toContain('API Key 已配置')
+      expect(node.textContent).toContain('已有 API Key 可继续使用，无需网页登录')
+      expect(node.querySelector('.sd-key-status')?.textContent).toBe('已配置 API Key')
+    } finally { await act(async () => root.unmount()); controller.dispose() }
+  })
 })
 
 describe('saved canvas access without model credentials', () => {

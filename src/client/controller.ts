@@ -48,7 +48,10 @@ export const request: Fetcher = async <T>(path: string, signal: AbortSignal, bod
     method: method ?? (body === undefined ? 'GET' : 'POST'), credentials: 'same-origin', cache: 'no-store', signal,
     ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   })
-  if (!response.headers.get('content-type')?.includes('application/json')) throw new Error(`PlotFig 暂不可用（HTTP ${response.status}）。`)
+  if (!response.headers.get('content-type')?.includes('application/json')) {
+    if (response.status === 404) throw new Error('PlotFig 本地服务未连接（HTTP 404）。请在「插件」中确认 PlotFig 已启用；若刚更新，请完整退出并重新打开 DSH。')
+    throw new Error(`PlotFig 暂不可用（HTTP ${response.status}）。`)
+  }
   return response.json() as Promise<Reply<T>>
 }
 export const imageUrl = (sessionId: string, id: string, download = false): string => {
@@ -619,7 +622,9 @@ export class Controller extends Emitter<State> {
     finally { this.set({ checkBusy: false }) }
   }
   async saveKey(text: string): Promise<boolean> {
-    if (!text.trim() || this.state.keyBusy || !this.state.catalog) return false
+    // Credentials belong to the host and remain writable while PlotFig's routes
+    // are restarting or unavailable. A failed catalog read must not lock out API Keys.
+    if (!text.trim() || this.state.keyBusy) return false
     this.set({ keyBusy: true, error: undefined, message: undefined })
     try {
       const key = text.trim()
