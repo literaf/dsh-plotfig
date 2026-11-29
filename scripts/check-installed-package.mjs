@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 // Resolve exclusively from the clean installation, never the development tree.
@@ -11,6 +12,8 @@ assert.equal(plugin.name, 'seedream')
 assert.equal(typeof plugin.apply, 'function')
 assert.equal(plugin.Config().defaultSize, '2K')
 assert.ok(installed.resolve('dsh-plotfig/client').endsWith('lib/client.js'))
+const packageRoot = dirname(installed.resolve('dsh-plotfig/package.json'))
+assert.deepEqual(readFileSync(resolve(packageRoot, 'source-build/pnpm-lock.yaml.txt')), readFileSync(new URL('../pnpm-lock.yaml', import.meta.url)))
 
 // Exercise the prebuilt decoder with install scripts disabled, as in Harness.
 const { Transformer } = installed('@napi-rs/image')

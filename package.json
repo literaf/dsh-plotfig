@@ -21,12 +21,13 @@
   "files": [
     "lib",
     "src",
-    "pnpm-lock.yaml",
+    "source-build",
     "tsconfig.json",
     "tsconfig.build.json",
     "tsconfig.client-types.json",
     "tsdown.config.ts",
     "scripts/sync-mirror.mjs",
+    "scripts/pack-source.mjs",
     "assets",
     "docs",
     "locale",
@@ -78,10 +79,10 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "pnpm run build:lib && pnpm run build:client",
+    "build": "pnpm run build:lib && pnpm run build:client && node scripts/pack-source.mjs",
     "build:lib": "tsc -p tsconfig.build.json",
     "build:client": "tsdown && tsc -p tsconfig.client-types.json",
-    "clean": "rm -rf lib",
+    "clean": "rm -rf lib source-build",
     "typecheck": "tsc -p tsconfig.json",
     "pretest": "pnpm run build",
     "test": "vitest run",
