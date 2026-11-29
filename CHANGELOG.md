@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.2 — 2026-11-29
+
+- Keep the update dialog centered over the full workspace instead of letting the blurred header constrain and clip it.
+
 ## 0.7.1 — 2026-11-29
 
 - Keep the canvas assistant's drawing controls, model picker and send button on one row. Compact tool labels in narrow docks while retaining accessible names and hover hints.

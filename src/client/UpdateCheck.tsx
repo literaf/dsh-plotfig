@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 import type { CheckedRelease } from './plugin-update.js'
 import type { Controller } from './controller.js'
 import { RefreshIcon } from './icons.js'
@@ -18,6 +19,7 @@ export function UpdateCheck({ controller, currentVersion, openPluginManager }: {
 }) {
   const [state, setState] = useState<UpdateState>()
   const { installation } = useSyncExternalStore(controller.subscribe, controller.getSnapshot)
+  const trigger = useRef<HTMLButtonElement>(null)
   const request = useRef<AbortController>()
   useEffect(() => () => request.current?.abort(), [])
 
@@ -53,11 +55,13 @@ export function UpdateCheck({ controller, currentVersion, openPluginManager }: {
   if (applied) status = '更新完成。'
   const failure = state?.phase === 'error' ? '版本检查失败，请检查网络连接后重试。'
     : operation?.phase === 'error' ? operation.message : undefined
+  // Escape the blurred header's containing block while keeping PlotFig's theme and bounds.
+  const dialogRoot = trigger.current?.closest('.sd') ?? trigger.current?.parentElement
   return <>
-    <button type="button" className="sd-button sd-update-trigger" aria-label="检查更新" title="检查更新" aria-haspopup="dialog" aria-expanded={!!state} onClick={() => void check()}>
+    <button ref={trigger} type="button" className="sd-button sd-update-trigger" aria-label="检查更新" title="检查更新" aria-haspopup="dialog" aria-expanded={!!state} onClick={() => void check()}>
       <RefreshIcon size={15}/><span>检查更新</span>
     </button>
-    {state && <ResearchDialog title="PlotFig 更新" onClose={close}>
+    {state && dialogRoot && createPortal(<ResearchDialog title="PlotFig 更新" onClose={close}>
       <div className="sd-update-result">
         {failure ? <p role="alert" className="sd-research-error">{failure}</p> : <p role="status">{status}</p>}
         <dl>
@@ -73,6 +77,6 @@ export function UpdateCheck({ controller, currentVersion, openPluginManager }: {
               : <p>打开「插件 → 已安装插件」，选择 dsh-plotfig 查看更新选项。</p>
         )}
       </div>
-    </ResearchDialog>}
+    </ResearchDialog>, dialogRoot)}
   </>
 }

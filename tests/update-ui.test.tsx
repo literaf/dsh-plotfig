@@ -17,7 +17,11 @@ async function mount(manager?: PluginUpdateManager) {
   const node = document.createElement('div')
   document.body.append(node)
   const root = createRoot(node), manage = vi.fn()
-  await act(async () => root.render(<UpdateCheck controller={controller} currentVersion="0.1.1" openPluginManager={manage}/>))
+  await act(async () => root.render(<main className="sd sd-workspace">
+    <header className="sd-head"><div className="sd-head-actions">
+      <UpdateCheck controller={controller} currentVersion="0.1.1" openPluginManager={manage}/>
+    </div></header>
+  </main>))
   const button = (label: string) => Array.from(node.querySelectorAll('button')).find(el => el.getAttribute('aria-label') === label || el.textContent === label)!
   const click = async (label: string) => act(async () => button(label).click())
   const cleanup = async () => { await act(async () => root.unmount()); controller.dispose(); node.remove() }

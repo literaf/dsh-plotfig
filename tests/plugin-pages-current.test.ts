@@ -29,7 +29,7 @@ function client(path: string, require: (id: string) => unknown): Record<string, 
 describe('client bundle', () => {
   it('only requires platform modules', () => {
     const required = new Set([...readFileSync(resolve('lib/client.js'), 'utf8').matchAll(/require\("([^"]+)"\)/g)].map(m => m[1]))
-    expect([...required].sort()).toEqual(['react', 'react/jsx-runtime'])
+    expect([...required].sort()).toEqual(['react', 'react-dom', 'react/jsx-runtime'])
   })
 })
 
