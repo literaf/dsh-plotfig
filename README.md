@@ -18,7 +18,7 @@ An AI illustration plugin for researchers using DeepSeek Harness. Choose an AI4S
 
 Create a figure, then keep refining it in the same conversation. The assistant can create editable diagrams, change their text and colors, and undo its changes.
 
-![PlotFig home with the creation composer and recent canvases showing scientific illustrations and diagrams](docs/images/workspace-gallery.png)
+![PlotFig home with the creation composer and recent canvases showing scientific illustrations and diagrams](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.0/docs/images/workspace-gallery.png)
 
 ## Illustration examples
 
@@ -26,11 +26,11 @@ Four existing Seedream 5.5 concept illustrations from our style library.
 
 | Ecology · natural illustration | Instruments · soft dimensional illustration |
 |---|---|
-| ![Mangrove intertidal cross-section](docs/images/example-ecology.webp) | ![Portable water-quality sensor concept](docs/images/example-device.webp) |
+| ![Mangrove intertidal cross-section](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.0/docs/images/example-ecology.webp) | ![Portable water-quality sensor concept](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.0/docs/images/example-device.webp) |
 | Materials · 3D rendering | Science communication · ink and watercolor |
-| ![Porous cellulose scaffold concept](docs/images/example-material.webp) | ![Solar greenhouse illustration](docs/images/example-greenhouse.webp) |
+| ![Porous cellulose scaffold concept](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.0/docs/images/example-material.webp) | ![Solar greenhouse illustration](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.0/docs/images/example-greenhouse.webp) |
 
-Illustrative samples; review scientific details before using them in research. [Image sources](assets/showcase-provenance.json).
+Illustrative samples; review scientific details before using them in research. [Image sources](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.0/assets/showcase-provenance.json).
 
 ## What it does
 
@@ -67,7 +67,7 @@ Choose **检查更新** in the top-right corner of the PlotFig gallery to compar
 
 In PlotFig 0.3.0 through 0.6.2, choose **检查更新 → 更新到 v0.7.0**. With 0.2.1 or earlier, open **精选科研插件** and choose **更新到 v0.7.0** on the PlotFig card.
 
-Existing canvases, images, layers and drawing preferences are preserved. Version 0.7.0 adds assistant conversations to the same local canvas data; no manual migration is needed. Matching TypeScript source and build files are included in the npm package; see [SOURCE.md](SOURCE.md).
+Existing canvases, images, layers and drawing preferences are preserved. Version 0.7.0 adds assistant conversations to the same local canvas data; no manual migration is needed. Matching TypeScript source and build files are included in the npm package; see [SOURCE.md](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.0/SOURCE.md).
 
 Select **登录 Ai4Scholar** in PlotFig settings and authorize in your browser. PlotFig shares the host login with compatible versions of Ai4Scholar and Fulltext that support shared sign-in; each plugin can also be installed and signed in independently. Account switching and **退出所有插件** affect the shared login. **测试连接** checks credits and drawing availability for free. The legacy `AI4SCHOLAR_API_KEY` remains an advanced fallback when signed out.
 
@@ -135,4 +135,4 @@ AI4Scholar bills ordinary generation per image and reserves the quoted maximum f
 
 Starting with **0.6.0**, this plugin's AI4Scholar-authored code uses [AGPL-3.0-only](LICENSE). **Commercial use is allowed under AGPL**; a separate written [commercial license](COMMERCIAL-LICENSE.md) is available for other terms covering rights AI4Scholar owns.
 
-Earlier releases through **0.5.1** keep their original MIT grants. Third-party licenses remain applicable. See [licensing details](LICENSING.md), [third-party notices](THIRD_PARTY_NOTICES.md) and [corresponding source](SOURCE.md).
+Earlier releases through **0.5.1** keep their original MIT grants. Third-party licenses remain applicable. See [licensing details](LICENSING.md), [third-party notices](THIRD_PARTY_NOTICES.md) and [corresponding source](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.0/SOURCE.md).
