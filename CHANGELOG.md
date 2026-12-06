@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.4 — 2026-12-06
+
+- Draw the sidebar icon at the size the DSH sidebar requests (16px, 18px when collapsed) instead of a fixed 20px, so it lines up with the Ai4Scholar and Fulltext icons.
+
+- Validation: type-checking, the full build and all 299 tests, including native DSH UI bundles from the current published Harness mounted in jsdom. No paid generation was performed for this patch.
+
 ## 0.7.3 — 2026-11-29
 
 - Fix startup on Harness hosts that guard the experimental `ctx.root` property. Resolve the shared account through the host's fiber ancestry so both existing API Keys and shared sign-in remain available.

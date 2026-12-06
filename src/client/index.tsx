@@ -67,7 +67,7 @@ export function apply(ctx: ClientContext): void {
       openPluginManager={manager?.openBundle ? () => manager.openBundle('dsh-plotfig') : undefined}/>
   }
   slots.inject('main', () => slots.register({ name: 'main', key: PANEL }, Root))
-  slots.inject('sidebar.panellist', () => slots.register({ name: 'sidebar.panellist', id: PANEL, order: 67, label: () => 'PlotFig' }, () => <Icon/>))
+  slots.inject('sidebar.panellist', () => slots.register({ name: 'sidebar.panellist', id: PANEL, order: 67, label: () => 'PlotFig' }, ({ size }: { size?: number }) => <Icon size={size ?? 16}/>))
   const Config = ({ view = 'page' }: { view?: 'summary' | 'page' }) => {
     const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot)
     return <div className="sd" style={{ height: 'auto', overflow: 'visible' }}>{view === 'summary'
