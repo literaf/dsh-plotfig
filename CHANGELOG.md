@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.5 — 2026-12-08
 
 - Retry transient result-download failures up to twice within a shared 60-second deadline, without resubmitting paid image generation. Partial downloads restart safely and storage requests carry no account credentials.
 - Distinguish API connection/timeout failures from result-download failures; replace raw `fetch failed` and misleading HTTP 200 parse errors with actionable messages. An unconfirmed paid request is never retried automatically.
