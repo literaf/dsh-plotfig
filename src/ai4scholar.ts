@@ -38,6 +38,15 @@ export class AI4ScholarError extends Error {
   }
 }
 
+function transportFailure(error: unknown, signal: AbortSignal, stage: 'request' | 'download', paid = false) {
+  const timedOut = signal.aborted || (error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name))
+  const code = stage === 'download' ? 'RESULT_DOWNLOAD_FAILED' : timedOut ? 'API_TIMEOUT' : 'API_NETWORK_ERROR'
+  const message = stage === 'download'
+    ? '图片结果暂时无法下载。生成请求没有重发，请勿重复生成；请检查网络后联系支持。'
+    : `连接 AI4Scholar ${timedOut ? '超时' : '失败'}，请检查网络或代理设置。${paid ? '请求结果尚未确认，请勿直接重复提交，以免重复扣费。' : ''}`
+  return new AI4ScholarError(message, timedOut ? 504 : 503, code)
+}
+
 function nonnegative(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
 }
@@ -93,12 +102,22 @@ export class AI4ScholarClient {
     if (!key) throw new AI4ScholarError('请在 PlotFig 设置中登录 Ai4Scholar，或配置 API Key。', 401, 'MISSING_API_KEY')
     if (!isAI4ScholarKey(key) && !isAccountAccessToken(key)) throw new AI4ScholarError('请使用以 sk-user- 开头的 AI4Scholar API Key。', 401, 'INVALID_KEY')
     signal.throwIfAborted()
-    const response = await this.fetch(origin + path, {
-      method: body === undefined ? 'GET' : 'POST', redirect: 'error', signal,
-      headers: { Authorization: `Bearer ${key}`, 'User-Agent': this.options.userAgent, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    })
-    const data: unknown = await response.json().catch(() => null)
+    let response: Response
+    try {
+      response = await this.fetch(origin + path, {
+        method: body === undefined ? 'GET' : 'POST', redirect: 'error', signal,
+        headers: { Authorization: `Bearer ${key}`, 'User-Agent': this.options.userAgent, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      })
+    } catch (error) {
+      // A lost acknowledgement may already have incurred a charge. Never replay POST.
+      throw transportFailure(error, signal, 'request', body !== undefined)
+    }
+    let data: unknown
+    try { data = await response.json() } catch (error) {
+      if (!(error instanceof SyntaxError)) throw transportFailure(error, signal, 'request', body !== undefined)
+      throw new AI4ScholarError(`AI4Scholar 返回了无法解析的响应（HTTP ${response.status}）。${body === undefined ? '' : '请求结果尚未确认，请勿直接重复提交。'}`, response.ok ? 502 : response.status, 'INVALID_RESPONSE')
+    }
     if (!response.ok || !isRecord(data) || data.success === false) {
       const code = isRecord(data) && typeof data.error === 'string' ? data.error : undefined
       const message = isRecord(data) && typeof data.message === 'string' ? data.message : code ?? `HTTP ${response.status}`
@@ -131,10 +150,28 @@ export class AI4ScholarClient {
     if (typeof value !== 'string') throw new Error('缺少图片地址。')
     const url = new URL(value)
     if (url.protocol !== 'https:' || url.username || url.password) throw new Error('图片地址无效。')
+    // Only retry the uncredentialed GET, never the paid generation. All attempts
+    // share a 60-second deadline; a partial body is discarded before starting over.
     const signal = AbortSignal.timeout(60000)
-    const response = await this.fetch(url, { redirect: 'error', signal })
-    if (!response.ok) throw new Error(`图片下载失败（HTTP ${response.status}）。`)
-    const bytes = await readLimited(response, signal, maxBytes), info = imageInfo(bytes)
+    let bytes: Uint8Array | undefined
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        if (attempt) await delay(attempt * 300, undefined, { signal })
+        const response = await this.fetch(url, { redirect: 'error', signal })
+        if (!response.ok) {
+          await response.body?.cancel()
+          if ([502, 503, 504].includes(response.status)) throw new TypeError('Transient download failure')
+          throw new AI4ScholarError(`图片下载失败（HTTP ${response.status}），生成请求没有重发，请勿重复生成。`, response.status, 'RESULT_DOWNLOAD_FAILED')
+        }
+        bytes = await readLimited(response, signal, maxBytes)
+        break
+      } catch (error) {
+        if (error instanceof AI4ScholarError) throw error
+        if (signal.aborted || attempt === 2) throw transportFailure(error, signal, 'download')
+      }
+    }
+    if (!bytes) throw transportFailure(undefined, signal, 'download')
+    const info = imageInfo(bytes)
     if (info?.mime === 'image/png') return { bytes, ...info }
     const source = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
     const webp = source.toString('ascii', 0, 4) === 'RIFF' && source.toString('ascii', 8, 12) === 'WEBP'

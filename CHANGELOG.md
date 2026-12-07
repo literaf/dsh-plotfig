@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Retry transient result-download failures up to twice within a shared 60-second deadline, without resubmitting paid image generation. Partial downloads restart safely and storage requests carry no account credentials.
+- Distinguish API connection/timeout failures from result-download failures; replace raw `fetch failed` and misleading HTTP 200 parse errors with actionable messages. An unconfirmed paid request is never retried automatically.
+
+- Validation: type-check, full build and 306 passing tests (1 existing skip); injected connection loss, partial-body loss and storage 503 recover without another paid POST. No real paid generation was performed; the reported Bilibili incident remains unconfirmed.
+
 ## 0.7.4 — 2026-12-06
 
 - Draw the sidebar icon at the size the DSH sidebar requests (16px, 18px when collapsed) instead of a fixed 20px, so it lines up with the Ai4Scholar and Fulltext icons.

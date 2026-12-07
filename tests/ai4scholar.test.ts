@@ -80,6 +80,67 @@ describe('AI4Scholar drawing contract', () => {
     expect(new Headers(network.mock.calls[1]?.[1]?.headers).get('Authorization')).toBe('Bearer sk-user-shared')
   })
 
+  it.each(['network', 'gateway', 'partial body'])('recovers a transient %s download without resubmitting or sending credentials', async (failure) => {
+    let posts = 0, downloads = 0
+    const bytes = png(64, 32)
+    const api = client(async (url, init) => {
+      if (new URL(String(url)).hostname === 'storage.test') {
+        downloads++
+        expect(new Headers(init?.headers).has('Authorization')).toBe(false)
+        expect(init?.redirect).toBe('error')
+        if (downloads === 1) {
+          if (failure === 'network') throw new TypeError('fetch failed')
+          if (failure === 'gateway') return new Response('', { status: 503 })
+          let pull = 0
+          return new Response(new ReadableStream({ pull(controller) {
+            if (pull++ === 0) controller.enqueue(bytes.slice(0, 10))
+            else controller.error(new TypeError('terminated'))
+          } }))
+        }
+        return new Response(bytes)
+      }
+      if (init?.method === 'POST') { posts++; return json({ success: true, imageUrl: 'https://storage.test/result.png' }) }
+      return json(drawingQuote(2))
+    })
+    const result = await api.generate({ prompt: 'edit', images: ['data:image/png;base64,abc'], size: '2K', watermark: false }, new AbortController().signal)
+    expect(Buffer.from(result.images[0]!.bytes)).toEqual(Buffer.from(bytes))
+    expect([posts, downloads]).toEqual([1, 2])
+  })
+
+  it.each([404, 0])('bounds failed result downloads (%s) and identifies the download stage', async (status) => {
+    let posts = 0, downloads = 0
+    const api = client(async (url, init) => {
+      if (new URL(String(url)).hostname === 'storage.test') {
+        downloads++
+        if (status) return new Response('', { status })
+        throw new TypeError('fetch failed: https://secret.test/?token=private')
+      }
+      if (init?.method === 'POST') { posts++; return json({ success: true, imageUrl: 'https://storage.test/result.png' }) }
+      return json(drawingQuote(2))
+    })
+    const error = await api.generate({ prompt: 'edit', images: [], size: '2K', watermark: false }, new AbortController().signal).catch(e => e)
+    expect(error).toMatchObject({ code: 'RESULT_DOWNLOAD_FAILED', message: expect.stringContaining('图片') })
+    expect(error.message).not.toContain('private')
+    expect([posts, downloads]).toEqual([1, status ? 1 : 3])
+  })
+
+  it.each(['connection', 'response body', 'invalid JSON'])('does not replay a paid request after losing its %s', async (failure) => {
+    let posts = 0
+    const api = client(async (_url, init) => {
+      if (init?.method !== 'POST') return json(drawingQuote(2))
+      posts++
+      if (failure === 'connection') throw new TypeError('fetch failed: secret-token')
+      if (failure === 'invalid JSON') return new Response('<html>gateway</html>')
+      return new Response(new ReadableStream({ start(controller) { controller.error(new TypeError('terminated')) } }))
+    })
+    const error = await api.generate({ prompt: 'edit', images: [], size: '2K', watermark: false }, new AbortController().signal).catch(e => e)
+    expect(error).toBeInstanceOf(AI4ScholarError)
+    expect(error.status).toBeGreaterThanOrEqual(500)
+    expect(error.message).toContain('请求结果尚未确认')
+    expect(error.message).not.toMatch(/secret-token|fetch failed/)
+    expect(posts).toBe(1)
+  })
+
   it('verifies the gateway, reads credits for free and preserves the generated alpha channel', async () => {
     const bytes = png(64, 32), posts: unknown[] = []
     const api = client(async (url, init) => {
