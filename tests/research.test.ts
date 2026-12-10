@@ -67,6 +67,13 @@ describe('drawing model selection', () => {
     for (const refs of [images.slice(0, 1), images]) expect((await h.generate(request({ prompt: '按比例排布', model: 'flash31', size: '512px', aspectRatio: '8:1', images: refs }))).status).toBe(200)
     expect(bodies).toEqual([['edit', images.slice(0, 1)], ['generate', images]].map(([action, refs]) => ({ action, images: refs, prompt: '按比例排布', model: 'flash31', imageSize: '512px', aspectRatio: '8:1' })))
   })
+  it('offers Nano Banana 3 at 1K–4K with extended ratios and rejects 512px before submission', async () => {
+    const { h, bodies, fetch } = setup()
+    expect((await h.generate(request({ prompt: '长条流程图', model: 'banana3', size: '512px' }))).status).toBe(400)
+    expect(fetch).not.toHaveBeenCalled()
+    expect((await h.generate(request({ prompt: '长条流程图', model: 'banana3', size: '4K', aspectRatio: '1:8' }))).status).toBe(200)
+    expect(bodies).toEqual([{ model: 'banana3', action: 'generate', prompt: '长条流程图', images: [], imageSize: '4K', aspectRatio: '1:8' }])
+  })
 })
 
 describe('canvas style across UI routes and conversation tools', () => {

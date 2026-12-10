@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.6 — 2026-12-10
+
+- Add Nano Banana 3 (`banana3`, Google `gemini-nano-banana-3`) to the model picker and the conversation tools. It offers 1K/2K/4K and the extended 1:4, 4:1, 1:8 and 8:1 ratios; 512px is rejected before any request is sent. AI4Scholar charges 6 credits per image at every supported resolution, the same as Nano Banana 2.1.
+
+- Validation: type-check, full build and 309 tests pass on Node 22.24 and Node 24.5 with the current published Harness UI runtime (0.2.2-rc.5), including native pages. The tests use a mocked gateway. AI4Scholar tested the model separately on 2026-12-09 with real paid requests through its provider channel; no paid request was made through PlotFig. Nano Banana 3's mask editing, transparent background, layered SVG and 8K upscaling are not exposed by AI4Scholar yet.
+
 ## 0.7.5 — 2026-12-08
 
 - Retry transient result-download failures up to twice within a shared 60-second deadline, without resubmitting paid image generation. Partial downloads restart safely and storage requests carry no account credentials.

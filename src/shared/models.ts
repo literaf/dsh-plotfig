@@ -7,6 +7,7 @@ export const DRAWING_MODELS = {
   gpt26flare: { label: 'GPT Image 2.6 Flare', family: 'gpt', sizes: standardSizes },
   gpt26sunburst: { label: 'GPT Image 2.6 Sunburst', family: 'gpt', sizes: standardSizes },
   gptimage: { label: 'GPT Image 2', family: 'gpt', sizes: standardSizes },
+  banana3: { label: 'Nano Banana 3', family: 'gemini', sizes: standardSizes },
   banana21: { label: 'Nano Banana 2.1', family: 'gemini', sizes: standardSizes },
   bananalite: { label: 'Nano Banana 2 Lite', family: 'gemini', sizes: ['1K'] },
   flash31: { label: 'Nano Banana 2', family: 'gemini', sizes: ['512px', ...standardSizes] },
@@ -29,5 +30,5 @@ const commonRatios = ['auto', '1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3',
 const extendedRatios = [...commonRatios, '1:4', '4:1', '1:8', '8:1'] as const
 export type DrawingRatio = typeof extendedRatios[number]
 export function modelRatios(model: DrawingModel): readonly DrawingRatio[] {
-  return model === 'banana21' || model === 'flash31' ? extendedRatios : commonRatios
+  return model === 'banana3' || model === 'banana21' || model === 'flash31' ? extendedRatios : commonRatios
 }
