@@ -7,9 +7,11 @@
  * `packages/client/tsdown.client.ts` in the harness repository, minus its CSS
  * pipeline (this plugin injects its stylesheet from a string).
  */
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'tsdown'
 
 const ID = 'dsh-plotfig'
+const konvaRenderer = fileURLToPath(new URL('./src/client/konva-renderer.cjs', import.meta.url))
 
 /** The web shell's module table: what a plugin bundle may `require` at runtime. */
 const PLATFORM_MODULES = [
@@ -41,6 +43,14 @@ export default defineConfig({
     'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV ?? 'production'),
   },
   plugins: [{
+    name: 'plotfig-host-react',
+    resolveId(source, _importer, { kind }) {
+      // Only redirect the components' imports. The adapter's conditional
+      // require() calls must resolve to the two real renderer packages.
+      if (source === 'react-konva' && kind === 'import-statement') return konvaRenderer
+      return null
+    },
+  }, {
     // Fail the build on any @deepseek-ai value import that is not a platform
     // module: it would either duplicate a shared runtime or hit a require the
     // module table cannot answer. Type-only imports are erased before this.

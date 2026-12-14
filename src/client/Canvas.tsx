@@ -126,7 +126,7 @@ export function CanvasView({ model, active = true, conversation, defaultSize, in
   const host = useRef<HTMLDivElement>(null), stage = useRef<Konva.Stage>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [view, updateView] = useState<View>({ x: 0, y: 0, scale: 0.3 })
-  const fitTarget = useRef<Box>()
+  const fitTarget = useRef<Box>(undefined)
   const setView = (update: (view: View) => View) => { fitTarget.current = undefined; updateView(update) }
   const fitTo = useCallback((box: Box) => {
     fitTarget.current = box
@@ -154,7 +154,7 @@ export function CanvasView({ model, active = true, conversation, defaultSize, in
   const [editorId, setEditorId] = useState<string | undefined>(initialCompositionId), [splitSource, setSplitSource] = useState<CanvasItem>()
   const [selectedLayers, setSelectedLayers] = useState<string[]>([]), [layerPanel, setLayerPanel] = useState(false)
   const [hand, setHand] = useState(false), [space, setSpace] = useState(false)
-  const [marquee, setMarquee] = useState<Box>(), marqueeStart = useRef<{ x: number; y: number; compositionId?: string | undefined; keep: string[] }>()
+  const [marquee, setMarquee] = useState<Box>(), marqueeStart = useRef<{ x: number; y: number; compositionId?: string | undefined; keep: string[] }>(undefined)
   const panning = hand || space
   const [editSource, setEditSource] = useState<CanvasItem>()
   const [uploading, setUploading] = useState(false)

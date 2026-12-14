@@ -19,7 +19,7 @@ export function ImageEditDialog({ model, source, initialOperation, onClose, onCo
   const [feather, setFeather] = useState(Math.min(24, Math.round(Math.min(source.width, source.height) * 0.008)))
   const [marks, setMarks] = useState<MaskMark[]>([]), [undone, setUndone] = useState<MaskMark[]>([]), [live, setLive] = useState<MaskMark>()
   const [margins, setMargins] = useState<ExpandMargins>({ left: Math.max(1, Math.round(source.width * 0.15)), right: 0, top: 0, bottom: 0 })
-  const area = useRef<HTMLDivElement>(null), dialog = useRef<HTMLElement>(null), stage = useRef<Konva.Stage>(null), activeMark = useRef<MaskMark>(), submitting = useRef(false), mounted = useRef(true)
+  const area = useRef<HTMLDivElement>(null), dialog = useRef<HTMLElement>(null), stage = useRef<Konva.Stage>(null), activeMark = useRef<MaskMark>(undefined), submitting = useRef(false), mounted = useRef(true)
   const [size, setSize] = useState({ width: 0, height: 0 }), [image, setImage] = useState<HTMLImageElement>(), [imageError, setImageError] = useState('')
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   useEffect(() => {

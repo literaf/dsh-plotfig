@@ -20,7 +20,7 @@ export function CanvasArtboard({ model, initial, active, selected, scale, pannin
 }) {
   const editor = model.editor(initial), state = useSyncExternalStore(editor.subscribe, editor.getSnapshot)
   const c = state.composition, nodes = useRef(new Map<string, Konva.Group>()), transformer = useRef<Konva.Transformer>(null)
-  const dragStart = useRef<CanvasLayer[]>(), dragFrame = useRef<number>(), transformFrame = useRef<number>()
+  const dragStart = useRef<CanvasLayer[]>(undefined), dragFrame = useRef<number>(undefined), transformFrame = useRef<number>(undefined)
   const editable = c.layers.filter(l => selected.includes(l.id) && !l.locked && !l.hidden)
   useEffect(() => {
     const current = editor.getSnapshot()

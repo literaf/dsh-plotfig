@@ -20,7 +20,7 @@ export function UpdateCheck({ controller, currentVersion, openPluginManager }: {
   const [state, setState] = useState<UpdateState>()
   const { installation } = useSyncExternalStore(controller.subscribe, controller.getSnapshot)
   const trigger = useRef<HTMLButtonElement>(null)
-  const request = useRef<AbortController>()
+  const request = useRef<AbortController>(undefined)
   useEffect(() => () => request.current?.abort(), [])
 
   function close() {

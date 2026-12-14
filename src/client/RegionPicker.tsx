@@ -10,7 +10,7 @@ import { MAX_REGIONS } from '../shared/regions.js'
 export function RegionPicker({ src, width, height, value, onChange, maxHeight = 320, label = '框选区域' }: {
   src: string; width: number; height: number; value: PixelBox[]; onChange(v: PixelBox[]): void; maxHeight?: number; label?: string
 }) {
-  const host = useRef<HTMLDivElement>(null), [box, setBox] = useState({ w: 0, h: 0 }), [draft, setDraft] = useState<PixelBox>(), start = useRef<{ x: number; y: number }>()
+  const host = useRef<HTMLDivElement>(null), [box, setBox] = useState({ w: 0, h: 0 }), [draft, setDraft] = useState<PixelBox>(), start = useRef<{ x: number; y: number }>(undefined)
   useLayoutEffect(() => {
     const element = host.current; if (!element) return
     const resize = () => { const w = element.clientWidth, scale = Math.min(w / width, maxHeight / height); setBox({ w: width * scale, h: height * scale }) }

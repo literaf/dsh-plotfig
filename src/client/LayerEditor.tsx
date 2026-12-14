@@ -37,16 +37,16 @@ export function LayerEditor({ model, initial, onClose, onOpenCopy, conversation,
   const editor = model.editor(initial), state = useSyncExternalStore(editor.subscribe, editor.getSnapshot)
   const c = state.composition, layers = c.layers
   const host = useRef<HTMLDivElement>(null), area = useRef<HTMLDivElement>(null), stage = useRef<Konva.Stage>(null), transformer = useRef<Konva.Transformer>(null)
-  const nodes = useRef(new Map<string, Konva.Group>()), transformFrame = useRef<number>()
+  const nodes = useRef(new Map<string, Konva.Group>()), transformFrame = useRef<number>(undefined)
   const [size, setSize] = useState({ width: 0, height: 0 }), [view, setView] = useState({ x: 0, y: 0, scale: 0.3 })
   const [selected, setSelected] = useState<string[]>(initialSelectedId ? [initialSelectedId] : []), [hand, setHand] = useState(false), [space, setSpace] = useState(false)
   const [panel, setPanel] = useState(true), [popup, setPopup] = useState<'shapes' | 'more' | 'export' | 'warnings'>()
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState(''), [localError, setLocalError] = useState('')
   const [compare, setCompare] = useState(false)
   const [aiEdit, setAiEdit] = useState<{ layerId: string; source: CanvasItem; operation: ImageEditOperation }>(), [exportProgress, setExportProgress] = useState('')
-  const [marquee, setMarquee] = useState<LayerBox>(), marqueeStart = useRef<{ x: number; y: number; keep: string[] }>()
-  const dragStart = useRef<{ id: string; x: number; y: number; layers: CanvasLayer[] }>()
-  const noticeTimer = useRef<ReturnType<typeof setTimeout>>()
+  const [marquee, setMarquee] = useState<LayerBox>(), marqueeStart = useRef<{ x: number; y: number; keep: string[] }>(undefined)
+  const dragStart = useRef<{ id: string; x: number; y: number; layers: CanvasLayer[] }>(undefined)
+  const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const panning = hand || space, chosen = layers.filter(l => selected.includes(l.id)), one = chosen.length === 1 ? chosen[0] : undefined
   const editable = chosen.filter(l => !l.locked && !l.hidden)
   const assets = model.getSnapshot().canvas?.items ?? []

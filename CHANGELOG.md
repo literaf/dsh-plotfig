@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+## 0.7.7 — 2026-12-14
+
+- Fix a startup crash that hid PlotFig from the Harness 0.3 sidebar. The client now loads the React Konva renderer that matches the host's React 18 or 19 runtime. A regression test loads the packaged client with the React provided by Harness.
+- Verified local image import, canvas rendering, text layers, PNG export and reopening in Harness Web 0.3.0-rc.1 and 0.3.0-rc.2. The previous 0.2.2-rc.5 UI tests still pass. No paid image generation or website sign-in was performed.
+
 ## 0.7.6 — 2026-12-10
 
 - Add Nano Banana 3 (`banana3`, Google `gemini-nano-banana-3`) to the model picker and the conversation tools. It offers 1K/2K/4K and the extended 1:4, 4:1, 1:8 and 8:1 ratios; 512px is rejected before any request is sent. AI4Scholar charges 6 credits per image at every supported resolution, the same as Nano Banana 2.1.

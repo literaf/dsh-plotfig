@@ -20,14 +20,18 @@ AI4Scholar 自有代码采用的 AGPL 不替代第三方许可；另行商业授
 | `base64-js` | 1.5.1 | `MIT` | bundled browser component | [LICENSE](LICENSES/third-party/base64-js__LICENSE.txt) |
 | `image-size` | 2.1.0 | `MIT` | installed runtime dependency | [LICENSE](LICENSES/third-party/image-size__LICENSE.txt) |
 | `its-fine` | 1.2.5 | `MIT` | bundled browser component | [LICENSE](LICENSES/third-party/its-fine__LICENSE.txt) |
+| `its-fine` | 2.1.1 | `MIT` | bundled React 19 renderer | [LICENSE](LICENSES/third-party/its-fine-2__LICENSE.txt) |
 | `jpeg-js` | 0.4.4 | `BSD-3-Clause` | installed runtime dependency | [LICENSE](LICENSES/third-party/jpeg-js__LICENSE.txt) |
 | `konva` | 10.9.1 | `MIT` | bundled browser component | [LICENSE](LICENSES/third-party/konva__LICENSE.txt) |
 | `pako` | 2.1.0 | `(MIT AND Zlib)` | bundled browser component | [LICENSE](LICENSES/third-party/pako__LICENSE.txt) |
 | `pngjs` | 7.0.0 | `MIT` | installed runtime dependency | [LICENSE](LICENSES/third-party/pngjs__LICENSE.txt) |
-| `react` | 18.3.1 | `MIT` | host peer dependency; not bundled | [LICENSE](LICENSES/third-party/react__LICENSE.txt) |
-| `react-konva` | 18.2.16 | `MIT` | bundled browser component | [LICENSE](LICENSES/third-party/react-konva__LICENSE.txt) |
+| `react` and `react-dom` | 18.3.1 | `MIT` | host peer dependency; not bundled | [LICENSE](LICENSES/third-party/react__LICENSE.txt) |
+| `react` and `react-dom` | 19.3.1 | `MIT` | Harness 0.3 host peer | [LICENSE](LICENSES/third-party/react-19__LICENSE.txt) |
+| `react-konva` | 18.2.16 and 19.3.2 | `MIT` | bundled browser component | [LICENSE](LICENSES/third-party/react-konva__LICENSE.txt) |
 | `react-reconciler` | 0.29.2 | `MIT` | bundled browser component | [LICENSE](LICENSES/third-party/react-reconciler__LICENSE.txt) |
+| `react-reconciler` | 0.34.0 | `MIT` | bundled React 19 renderer | [LICENSE](LICENSES/third-party/react-19__LICENSE.txt) |
 | `scheduler` | 0.23.2 | `MIT` | bundled browser component | [LICENSE](LICENSES/third-party/scheduler__LICENSE.txt) |
+| `scheduler` | 0.28.0 | `MIT` | bundled React 19 renderer | [LICENSE](LICENSES/third-party/react-19__LICENSE.txt) |
 
 The DeepSeek Harness module wrapper and host-integration interfaces follow the upstream Harness integration model; applicable upstream MIT notices are retained with the host component notices above. Build-time tooling not shipped in the plugin retains its own upstream licenses.
 

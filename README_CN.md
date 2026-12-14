@@ -18,7 +18,7 @@
 
 从一句描述开始，在同一段对话里继续完善。助手可以创建可编辑图形、修改文字和配色，也可以撤销自己的修改。
 
-![PlotFig 首页：创作输入框与最近画布，展示科研插图和图解作品](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.6/docs/images/workspace-gallery.png)
+![PlotFig 首页：创作输入框与最近画布，展示科研插图和图解作品](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.7/docs/images/workspace-gallery.png)
 
 ## 成图示例
 
@@ -26,11 +26,11 @@
 
 | 生态剖面 · 自然插画 | 实验器件 · 柔和立体 |
 |---|---|
-| ![红树林潮间带剖面](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.6/docs/images/example-ecology.webp) | ![便携水质检测盒概念](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.6/docs/images/example-device.webp) |
+| ![红树林潮间带剖面](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.7/docs/images/example-ecology.webp) | ![便携水质检测盒概念](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.7/docs/images/example-device.webp) |
 | 材料结构 · 三维渲染 | 科普插图 · 手绘淡彩 |
-| ![多孔纤维素海绵概念](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.6/docs/images/example-material.webp) | ![太阳能温室科普插图](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.6/docs/images/example-greenhouse.webp) |
+| ![多孔纤维素海绵概念](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.7/docs/images/example-material.webp) | ![太阳能温室科普插图](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.7/docs/images/example-greenhouse.webp) |
 
-以上为插画样稿，科研使用前请核对科学细节。[图片来源](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.6/assets/showcase-provenance.json)。
+以上为插画样稿，科研使用前请核对科学细节。[图片来源](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.7/assets/showcase-provenance.json)。
 
 ## 能做什么
 
@@ -57,21 +57,23 @@
 
 ## 安装
 
+**0.7.7** 修复了升级到 Harness 0.3 后侧栏里找不到 PlotFig 的问题。已在 Harness Web **0.3.0-rc.1** 和 **0.3.0-rc.2** 验证画布编辑与导出，仍支持使用 React 18 的旧版宿主。
+
 首次使用时先打开一次 DeepSeek Harness 桌面版以初始化配置，然后完全退出。运行以下命令从 npm 安装 PlotFig。
 
 ```bash
-dsh plugin --profile desktop add dsh-plotfig@0.7.6
+dsh plugin --profile desktop add dsh-plotfig@0.7.7
 ```
 
 重新打开桌面版，在「插件 → 已安装插件」中启用 **dsh-plotfig**，再从侧栏打开 **PlotFig**。
 
 点击首页右上角的 **检查更新**，可查看已安装版本和 npm 上的最新正式版。通过包名安装的 PlotFig 在支持更新的 DSH 中会显示 **更新到 v…**。点击即可在弹窗内升级。如果需要重启，弹窗会提示。旧版 DSH 可从插件管理器更新。
 
-使用 0.3.0 至 0.7.5 时，点 PlotFig 首页右上角的 **检查更新 → 更新到 v0.7.6**。使用 0.2.1 或更早版本时，在「精选科研插件」的 PlotFig 卡片上点 **更新到 v0.7.6**。
+使用 0.3.0 至 0.7.6 时，点 PlotFig 首页右上角的 **检查更新 → 更新到 v0.7.7**。使用 0.2.1 或更早版本时，在「精选科研插件」的 PlotFig 卡片上点 **更新到 v0.7.7**。
 
 如果插件无法启动，或旧版更新弹窗显示不完整，请从 DSH 的插件管理页面更新 PlotFig，然后完全退出并重新打开桌面端。
 
-升级会保留已有画布、图片、图层和绘图偏好。0.7.0 在原有本地画布中增加助手对话，无需手动迁移。npm 包内附有对应版本的 TypeScript 源码和构建文件，见 [SOURCE.md](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.6/SOURCE.md)。
+升级会保留已有画布、图片、图层和绘图偏好。0.7.0 在原有本地画布中增加助手对话，无需手动迁移。npm 包内附有对应版本的 TypeScript 源码和构建文件，见 [SOURCE.md](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.7/SOURCE.md)。
 
 在 PlotFig 设置中点 **登录 Ai4Scholar**，在网页授权后即可使用。PlotFig 可与支持统一登录的 Ai4Scholar、全文搜索版本共用登录状态，每个插件也能独立安装、独立发起登录；切换账号或 **退出所有插件** 会同步生效。**测试连接** 免费检查余额及绘图服务。原有 `AI4SCHOLAR_API_KEY` 可继续使用，无需网页登录。已有密钥或账号服务不可用时，API Key 设置会自动展开；登录后优先使用账号。
 
@@ -192,7 +194,6 @@ Web 端使用 `--profile web`。未配置或移除 Key 后，已有画布仍可�
 
 ## 当前限制
 
-- 建议使用最新版 DeepSeek Harness Desktop；本次已在 **0.2.2-rc.5** 上验收。
 - PNG 导出上限 3200 万像素；画板最多 500 个对象。编辑撤销记录保留在当前运行期间，关闭应用后不保留历史。
 - 右侧栏画布和自动打开需要 Harness 0.2.2 及以上。更早的版本可从左侧栏「PlotFig」预览对话画布；缺少原生草稿追加接口时，会复制提示词或图片引用，由你粘贴回原对话。
 - AI 结果取决于模型，插件只保证受保护的原图像素不变，不保证画面效果：
@@ -212,4 +213,4 @@ Web 端使用 `--profile web`。未配置或移除 Key 后，已有画布仍可�
 
 从 **0.6.0** 起，本插件中由 AI4Scholar 拥有权利的代码采用 [AGPL-3.0-only](LICENSE)。**遵守 AGPL 的商业使用是允许的**；需要其他条件时，可就 AI4Scholar 拥有的权利另行协商[书面商业授权](COMMERCIAL-LICENSE.md)。
 
-**0.5.1 及更早版本**保留原 MIT 授权，第三方许可继续适用。详见[许可说明](LICENSING.md)、[第三方声明](THIRD_PARTY_NOTICES.md)和[对应源码](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.6/SOURCE.md)。
+**0.5.1 及更早版本**保留原 MIT 授权，第三方许可继续适用。详见[许可说明](LICENSING.md)、[第三方声明](THIRD_PARTY_NOTICES.md)和[对应源码](https://cdn.jsdelivr.net/npm/dsh-plotfig@0.7.7/SOURCE.md)。
