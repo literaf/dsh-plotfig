@@ -1,3 +1,4 @@
+import { CreditHelp } from '../account/Wallet.js'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { KeyboardEvent } from 'react'
 import type Konva from 'konva'
@@ -282,7 +283,7 @@ export function LayerEditor({ model, initial, onClose, onOpenCopy, conversation,
         </div>
       </div>
     </div>
-    {state.error || localError ? <div className="sd-editor-error" role="alert"><span>{localError || state.error}</span>{state.error ? <><button className="sd-button" onClick={() => { void editor.flush() }} disabled={busy || state.saving}>重试保存</button><button className="sd-button" onClick={() => { void saveCopy() }} disabled={busy || state.saving}>另存副本</button></> : <button className="sd-button" onClick={() => setLocalError('')}>关闭</button>}</div> : null}
+    {state.error || localError ? <div className="sd-editor-error" role="alert"><span>{localError || state.error} <CreditHelp source="plotfig" error={localError || state.error}/></span>{state.error ? <><button className="sd-button" onClick={() => { void editor.flush() }} disabled={busy || state.saving}>重试保存</button><button className="sd-button" onClick={() => { void saveCopy() }} disabled={busy || state.saving}>另存副本</button></> : <button className="sd-button" onClick={() => setLocalError('')}>关闭</button>}</div> : null}
     <div className="sd-editor-body">
       <div className="sd-editor-stage" ref={area} tabIndex={0} style={{ cursor: panning ? 'grab' : 'default' }}>
         <div className="sd-editor-tools" role="toolbar" aria-label="图层编辑工具" aria-orientation="vertical">

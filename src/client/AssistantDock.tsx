@@ -1,3 +1,4 @@
+import { CreditHelp } from '../account/Wallet.js'
 import type { ReactNode } from 'react'
 import { downloadFile, downloadPng, renderLayers } from './layer-render.js'
 import { exportSvg } from './diagram-export.js'
@@ -121,7 +122,7 @@ export function AssistantDock({ controller, sessionId, canvas, contextValue, var
       </div>
       {!messages.length ? <div className="sd-assistant-suggestions">{['画一张细胞有丝分裂示意图', '创建一个可编辑的实验流程图'].map(s => <button key={s} onClick={() => client.compose(s)}>{s}</button>)}</div> : null}
     </> : null}
-    {ui.error || error ? <p className="sd-assistant-error" role="alert">{ui.error || error}</p> : null}
+    {ui.error || error ? <p className="sd-assistant-error" role="alert">{ui.error || error} <CreditHelp source="plotfig" error={ui.error || error}/></p> : null}
     <div className="sd-assistant-composer-wrap"><Composer value={ui.draft} onChange={value => client.setDraft(value)} onSubmit={() => void submit()} disabled={busy || uploading || canvasState.loading} actionLabel="发送" inputLabel="给 PlotFig 助手的消息" placeholder={home ? '描述想画的图，或先聊聊思路…' : '想怎么画、怎么改，直接说…'}
       footer={home ? <button type="button" className="sd-home-assistant-model" onClick={() => setModelDialog(true)}>助手 · {effective?.followsDefault ? 'DSH 默认模型' : effective?.label ?? '选择模型'}</button> : undefined}
       onUpload={upload} uploading={uploading} hint={busy ? '任务进行中，可以先写下一条消息' : undefined}

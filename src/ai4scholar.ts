@@ -120,7 +120,7 @@ export class AI4ScholarClient {
     }
     if (!response.ok || !isRecord(data) || data.success === false) {
       const code = isRecord(data) && typeof data.error === 'string' ? data.error : undefined
-      const message = isRecord(data) && typeof data.message === 'string' ? data.message : code ?? `HTTP ${response.status}`
+      const message = response.status === 402 ? '积分不足，请购买或兑换积分。' : isRecord(data) && typeof data.message === 'string' ? data.message : code ?? `HTTP ${response.status}`
       throw new AI4ScholarError(`AI4Scholar：${message}`, response.status, code)
     }
     return data

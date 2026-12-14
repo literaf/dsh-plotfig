@@ -1,3 +1,4 @@
+import { AccountWallet } from '../account/Wallet.js'
 import { AccountController, createAccountRequest } from '../account/client.js'
 import { ROUTE } from '../shared/types.js'
 import type { ComponentType } from 'react'
@@ -86,7 +87,12 @@ export function apply(ctx: ClientContext): void {
     const Body = ({ sessionId, useTabInfo }: TabBodyProps) => {
       const { tab } = useTabInfo()
       const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot)
-      return <div className="sd" style={{ height: '100%' }}><CanvasView key={sessionId} model={controller.canvas(sessionId)} active={tab.visible} defaultSize={state.catalog?.defaultSize} conversation={conversationActions(ctx, sessionId)}/></div>
+      return <div className="sd" style={{ height: '100%' }}>
+        {tab.visible && !state.keyBusy && state.catalog?.configured && <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '4px 14px' }}>
+          <AccountWallet source="plotfig" path={ROUTE} kind={state.catalog.keySource} state={state.auth} controller={controller.account}/>
+        </div>}
+        <CanvasView key={sessionId} model={controller.canvas(sessionId)} active={tab.visible} defaultSize={state.catalog?.defaultSize} conversation={conversationActions(ctx, sessionId)}/>
+      </div>
     }
     slots.inject('sidebar.right.pane.tab', () => slots.register({ name: 'sidebar.right.pane.tab', key: TAB_ID }, Body))
     /** Open the canvas tab in this Session and make sure the column is showing it. */

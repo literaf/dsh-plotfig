@@ -47,6 +47,14 @@ describe('hosts that guard the experimental root property', () => {
       const account = await routes.get('/api/seedream/account')!.fetch(new Request('http://host/api/seedream/account'))
       expect(await account.json()).toMatchObject({ ok: true, value: { available: false, status: 'signed_out' } })
       expect(network).not.toHaveBeenCalled()
+      const keyBalance = routes.get('/api/seedream/key-balance')!
+      expect((await keyBalance.fetch(new Request('http://host/', { method: 'POST' }))).status).toBe(400)
+      network.mockResolvedValueOnce(Response.json({ credits: { total_available: 0 }, unrelated: 'ignored' }))
+      const balance = await keyBalance.fetch(new Request('http://host/', { method: 'POST', headers: { 'X-Ai4s-Account': '1' } }))
+      expect(await balance.json()).toEqual({ source: 'shared', credits: 0 })
+      expect(network).toHaveBeenCalledOnce()
+      expect(network.mock.calls[0]?.[0]).toBe(origin + '/api/credits')
+      expect(new Headers(network.mock.calls[0]?.[1]?.headers).get('authorization')).toBe('Bearer sk-user-existing')
     } finally { await fiber.dispose(); await rm(directory, { recursive: true, force: true }) }
   })
 

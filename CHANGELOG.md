@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.7.8 — 2026-12-15
+
+- Show available credits and a purchase shortcut in the header. Click the balance to refresh. Account settings include code redemption and the WeChat community.
+- Offer purchase and redemption actions on insufficient credits. The workspace and conversation canvas use the active drawing credential. No paid drawing request is replayed.
+- Tested the UI and balance routes with simulated service responses. No live purchases, group joins or paid API calls were made.
+
 ## 0.7.7 — 2026-12-14
 
 - Fix a startup crash that hid PlotFig from the Harness 0.3 sidebar. The client now loads the React Konva renderer that matches the host's React 18 or 19 runtime. A regression test loads the packaged client with the React provided by Harness.

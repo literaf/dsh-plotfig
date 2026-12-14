@@ -1,3 +1,4 @@
+import { CreditHelp } from '../account/Wallet.js'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { KonvaEventObject } from 'konva/lib/Node'
 import type Konva from 'konva'
@@ -602,7 +603,7 @@ export function CanvasView({ model, active = true, conversation, defaultSize, in
     </> : null}
     <div className="sd-bottom" ref={bottomControls}>
       {toast ? <div className="sd-toast" role="status">{toast}</div> : null}
-      {error ? <div className="sd-error" role="alert"><span>{error}</span>{layerState?.error ? <button type="button" className="sd-button" disabled={layerState.saving} onClick={() => { void layerEditor?.flush() }}>重试保存</button> : <button type="button" className="sd-icon-button sd-icon-small" onClick={() => { model.dismiss(); setOperationError('') }} aria-label="关闭"><CloseIcon size={12}/></button>}</div> : null}
+      {error ? <div className="sd-error" role="alert"><span>{error} <CreditHelp source="plotfig" error={error}/></span>{layerState?.error ? <button type="button" className="sd-button" disabled={layerState.saving} onClick={() => { void layerEditor?.flush() }}>重试保存</button> : <button type="button" className="sd-icon-button sd-icon-small" onClick={() => { model.dismiss(); setOperationError('') }} aria-label="关闭"><CloseIcon size={12}/></button>}</div> : null}
       {composition ? <div className="sd-inline-hint">{chosenLayers.length ? `已选择 ${chosenLayers.length} 个图层 · Shift 多选` : '点击图层编辑 · 从空白处拖动框选'} · 空格平移</div> : null}
       {reviewWarning ? <div className="sd-review-warning" role="status">{reviewWarning}</div> : null}
       {inConversation ? <><TemplateButton open={templatePicker} disabled={operationBusy} onClick={() => setTemplatePicker(true)}/><button className="sd-conversation-link" onClick={() => { void handoff(conversation?.focus, '请在对话输入框继续描述') }}><QuoteIcon size={14}/>回到对话继续描述</button></> : assistant ? null : <Composer value={prompt} onChange={setPrompt} onSubmit={submit} onStop={() => model.cancel()} onUpload={upload} uploading={uploading} waiting={waiting} autoFocus={empty && active}

@@ -1,7 +1,8 @@
+import { AccountWallet, CreditHelp } from '../account/Wallet.js'
 import { AccountPanel } from '../account/Panel.js'
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { MARK_BODY, MARK_LEAF, MARK_TRANSFORM, MARK_VIEWBOX } from './mark.js'
-import { BOARD_PREFIX, DEFAULT_WATERMARK, isBoard, SIZE_TIERS } from '../shared/types.js'
+import { ROUTE, BOARD_PREFIX, DEFAULT_WATERMARK, isBoard, SIZE_TIERS } from '../shared/types.js'
 import { BackIcon, ChevronIcon, GearIcon, LockIcon, NewIcon, RefreshIcon, ShapesIcon, SparkIcon } from './icons.js'
 import type { Controller, State } from './controller.js'
 import { CanvasGallery } from './CanvasGallery.js'
@@ -37,13 +38,13 @@ export function Settings({ controller }: { controller: Controller }) {
   useEffect(() => { void controller.attach() }, [controller])
   return <section className="sd-settings" aria-label="PlotFig 设置">
     <div className="sd-settings-card sd-settings-account">
-      <AccountPanel state={state.auth} controller={controller.account}/>
+      <AccountPanel source="plotfig" state={state.auth} controller={controller.account}/>
       {c?.configured && <div className="sd-settings-actions sd-settings-connection">
         <span><span className="sd-status-dot" aria-hidden="true" data-ready={true}/>{c.keySource === 'shared' ? 'API Key 已配置' : '绘图服务'}</span>
         <button type="button" className="sd-button" disabled={state.checkBusy} onClick={() => void controller.checkConnection()}><RefreshIcon size={14}/>{state.checkBusy ? '测试中…' : '测试连接'}</button>
       </div>}
     </div>
-    {state.error && <div className="sd-alert" role="alert">{state.error}</div>}
+    {state.error && <div className="sd-alert" role="alert">{state.error} <CreditHelp source="plotfig" error={state.error}/></div>}
     {state.message && <div className="sd-alert" role="status">{state.message}</div>}
     <section className="sd-settings-card sd-settings-preferences" aria-labelledby={sizeId + '-heading'}>
       <header className="sd-settings-card-heading"><span className="sd-settings-glyph"><ShapesIcon size={18}/></span><h2 id={sizeId + '-heading'}>绘图偏好</h2></header>
@@ -165,6 +166,7 @@ export function Workspace({ controller, openConversation, conversation, openPlug
             </div>
           </div>
           <div className="sd-head-actions">
+            {!state.keyBusy && c?.configured && <AccountWallet source="plotfig" path={ROUTE} kind={c.keySource} state={state.auth} controller={controller.account}/>}
             {!open && !settings && c?.configured ? <button className="sd-button sd-button-primary" onClick={create}><NewIcon size={14}/>新建画布</button> : null}
             {!open && !settings && <UpdateCheck controller={controller} currentVersion={c?.version} openPluginManager={openPluginManager}/>}
             {!settings ? <button className="sd-icon-button" onClick={() => setSettings(true)} aria-label="设置" title="设置"><GearIcon/></button> : null}
@@ -175,7 +177,7 @@ export function Workspace({ controller, openConversation, conversation, openPlug
       : open ? <CanvasView key={open} model={controller.canvas(open)} defaultSize={c?.defaultSize} conversation={isBoard(open) ? undefined : conversation(open)} initialTool={launch} initialCompositionId={templateComposition} assistant={isBoard(open) ? controller.assistant(open) : undefined} onAssistantRequested={() => setAssistantOpen(true)}/>
       : <div className="sd-scroll" key={library ? 'all' : 'home'} ref={galleryScroll} onScroll={e => { scrollPositions.current[library ? 'all' : 'recent'] = e.currentTarget.scrollTop }}>
         {c && !c.configured ? <div className="sd-alert" role="status">已保存的画布可继续编辑和导出。生成或分图层前，请在设置中配置 AI4Scholar API Key。</div> : null}
-        {state.error ? <div className="sd-alert" role="alert">{state.error}</div> : null}
+        {state.error ? <div className="sd-alert" role="alert">{state.error} <CreditHelp source="plotfig" error={state.error}/></div> : null}
         {state.message ? <div className="sd-alert" role="status">{state.message}</div> : null}
         {!library ? <section className="sd-research-home">
           <div className="sd-home-input" ref={homeInput}>
