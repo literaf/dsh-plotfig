@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.7.9 — 2026-12-15
+
+- Show credit balances with two decimal places. Purchase links open the public pricing page and retain the plugin source. Redemption and billing are unchanged.
+- Verified the balance display with simulated data and opened the public pricing page without signing in. No purchases or paid API calls were made.
+
 ## 0.7.8 — 2026-12-15
 
 - Show available credits and a purchase shortcut in the header. Click the balance to refresh. Account settings include code redemption and the WeChat community.

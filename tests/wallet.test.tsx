@@ -23,11 +23,17 @@ it('uses the active account once, keeps links credential-free and handles shorta
     expect(node.querySelector('[role="alert"] a')).toBeNull()
     await draw('积分不足')
     expect(credits).toHaveBeenCalledOnce()
-    expect(node.querySelector('.ai4s-wallet')?.textContent).toContain('0 积分')
+    expect(node.querySelector('.ai4s-wallet')?.textContent).toContain('0.00 积分')
+    expect(node.textContent).toContain('可用积分：0.00')
+    state.view!.credits = 75634.76760202
+    await draw('积分不足')
+    expect(node.querySelector('.ai4s-wallet')?.textContent).toContain('75,634.77 积分')
+    expect(node.textContent).toContain('可用积分：75,634.77')
+    expect(state.view!.credits).toBe(75634.76760202)
     expect(node.querySelectorAll('[role="alert"] a')).toHaveLength(2)
     const links = Array.from(node.querySelectorAll('a'), a => a.href)
     expect(new Set(links)).toEqual(new Set([
-      'https://ai4scholar.net/research?view=api&apiTab=purchase&src=dsh_' + source,
+      'https://ai4scholar.net/pricing?src=dsh_' + source,
       'https://ai4scholar.net/research?view=api&apiTab=redeem&src=dsh_' + source,
       'https://ai4scholar.net/community?src=dsh_' + source,
     ]))
