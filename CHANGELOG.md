@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.7.11 — 2026-12-15
+
+- Show purchase and redemption links for insufficient credits reported after an assistant turn was accepted. Restore the previous prompt and available references on request, without sending or replacing newer drafts.
+- Measure visible low-credit header reminders and their Buy and Redeem clicks. Return visits refresh the active balance without retrying tasks. Reporting failures do not block navigation.
+- The official host sends only a random notice ID, plugin source and event type in the request body. The service identifies the account using the existing credit API credential. No balance, key, voucher or research data is stored in reminder events.
+- Checked the plugin with local test accounts and real local balance and redemption services. The host transport and paid task responses were simulated. No live payments or paid API calls were made.
+
 ## 0.7.10 — 2026-12-15
 
 - Show a low-credit reminder below 10 credits, with links to pricing and redemption. Refresh the active balance after new generated images and when returning from these header links. No automatic resubmission of paid work.

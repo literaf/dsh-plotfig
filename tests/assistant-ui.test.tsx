@@ -42,3 +42,30 @@ it('restores host history and per-canvas drafts after closing or remounting the 
     expect(handoff).toHaveBeenCalledWith('回答 1')
   } finally { await act(async () => root.unmount()); controller.dispose() }
 })
+
+it('offers the previous prompt after a host credit failure, without overwriting a draft or sending', async () => {
+  const canvas: Canvas = { sessionId: 'board-low', revision: 1, createdAt: 'now', updatedAt: 'now', items: [], assistant: { messages: [
+    { id: 'job', role: 'user', text: '绘制一个实验流程', createdAt: 'now', selection: { itemIds: ['removed'] } },
+    { id: 'job-reply', role: 'assistant', text: '积分不足，请购买或兑换积分。', status: 'error', createdAt: 'now' },
+  ] } }
+  const sent: string[] = []
+  const fetcher: Fetcher = async <T,>(path: string, _signal: AbortSignal, body?: unknown) => {
+    if (body) sent.push(path)
+    return { ok: true, value: (path.includes('/canvas?') ? canvas : {}) as T }
+  }
+  const controller = new Controller(() => { throw new Error('No credentials expected') }, fetcher)
+  const node = document.createElement('div'), root = createRoot(node)
+  const client = controller.assistant(canvas.sessionId)
+  const restore = () => Array.from(node.querySelectorAll('button')).find(b => b.textContent === '填回上一条描述')
+  try {
+    await act(async () => root.render(<AssistantDock controller={controller} sessionId={canvas.sessionId} canvas={controller.canvas(canvas.sessionId)}/>))
+    expect(node.querySelectorAll('article[data-status="error"] a')).toHaveLength(2)
+    await act(async () => client.setDraft('保留新内容'))
+    expect(restore()).toBeUndefined()
+    await act(async () => client.setDraft(''))
+    await act(async () => restore()!.click())
+    expect(node.querySelector('textarea')!.value).toBe('绘制一个实验流程')
+    expect(client.getSnapshot().references).toEqual([])
+    expect(sent).toEqual([])
+  } finally { await act(async () => root.unmount()); controller.dispose() }
+})

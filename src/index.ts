@@ -1,4 +1,4 @@
-import { installAccount, registerKeyBalance, resolveAccountToken } from './account/host.js'
+import { installAccount, registerKeyBalance, registerWalletNotice, resolveAccountToken } from './account/host.js'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -34,10 +34,12 @@ export function apply(ctx: Context, config: Config): void {
     const value = service ? (await service.resolve(ref))?.value : process.env[ref]
     return value?.trim() || undefined
   }
-  registerKeyBalance(ctx, account.origin, ROUTE, async () => {
+  const manualWallet = async () => {
     const value = (await account.view()).status === 'signed_out' ? await legacyKey() : undefined
     return { source: 'shared', value: isAI4ScholarKey(value) ? value : undefined }
-  })
+  }
+  registerKeyBalance(ctx, account.origin, ROUTE, manualWallet)
+  registerWalletNotice(ctx, account, 'plotfig', manualWallet)
   const root = config.dataDirectory ? resolve(config.dataDirectory) : join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'seedream')
   const prefs = new Preferences(join(root, 'settings.json'), { size: config.defaultSize ?? '2K', watermark: config.watermark ?? DEFAULT_WATERMARK })
   const client = new AI4ScholarClient({

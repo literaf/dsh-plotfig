@@ -1,4 +1,5 @@
 import { CreditHelp } from '../account/Wallet.js'
+import { creditShortage } from '../account/wallet-links.js'
 import type { ReactNode } from 'react'
 import { downloadFile, downloadPng, renderLayers } from './layer-render.js'
 import { exportSvg } from './diagram-export.js'
@@ -68,7 +69,17 @@ export function AssistantDock({ controller, sessionId, canvas, contextValue, var
     })
     return () => control.abort()
   }, [controller])
-  const last = messages.at(-1)
+  const last = messages.at(-1), previous = messages.at(-2)
+  // The host accepts the turn before the drawing API can reject it. Only
+  // restore a paired prompt on request, never replace a newer draft or send it.
+  const blocked = last?.role === 'assistant' && last.status === 'error' && creditShortage(last.text)
+  const original = blocked && previous?.role === 'user' && last.id === previous.id + '-reply' ? previous : undefined
+  const restore = () => {
+    const current = client.getSnapshot()
+    if (!original || busy || current.draft || current.references.length) return
+    const available = new Set(canvas.getSnapshot().canvas?.items.map(item => item.id))
+    client.compose(original.text, original.selection?.itemIds.filter(id => available.has(id)))
+  }
   useEffect(() => { if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight }, [messages.length, last?.status, last?.text])
   useEffect(() => { if (ui.focus) root.current?.querySelector('textarea')?.focus() }, [ui.focus])
   const submit = async () => { if (busy) return; if (await client.submit()) onSubmitted?.() }
@@ -111,6 +122,10 @@ export function AssistantDock({ controller, sessionId, canvas, contextValue, var
         {!messages.length ? <div className="sd-assistant-empty"><h2>一起把图做好。</h2><p>描述要画的内容，或选中图片继续修改。</p></div> : null}
         {messages.map(message => <article className={`sd-assistant-message sd-assistant-message-${message.role}`} key={message.id} data-status={message.status}>
           {message.text ? <p>{message.text}</p> : null}
+          {message === last && blocked ? <div className="sd-assistant-actions">
+            <CreditHelp source="plotfig" error={message.text}/>
+            {original && !ui.draft && !ui.references.length ? <button type="button" className="sd-button" disabled={busy} onClick={restore}>填回上一条描述</button> : null}
+          </div> : null}
           {message.status === 'thinking' || message.status === 'running' ? <div className="sd-assistant-thinking"><span className="sd-spinner-small"/>{message.status === 'thinking' ? '正在思考…' : message.action ?? '正在执行…'}{message.status === 'thinking' ? <button onClick={() => void client.decide(message.id, 'stop')}>停止</button> : null}</div> : null}
           {message.itemIds?.length ? <div className="sd-assistant-results">{message.itemIds.map(id => <button key={id} onClick={() => canvas.reveal(id)} title="在画布中查看"><img src={imageUrl(sessionId, id)} alt="绘图结果"/></button>)}</div> : null}
           {message.compositionId ? <button className="sd-assistant-handoff" onClick={() => canvas.reveal(message.compositionId!)}>在画布中查看</button> : null}
