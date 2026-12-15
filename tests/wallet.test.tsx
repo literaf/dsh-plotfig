@@ -25,6 +25,21 @@ it('uses the active account once, keeps links credential-free and handles shorta
     expect(credits).toHaveBeenCalledOnce()
     expect(node.querySelector('.ai4s-wallet')?.textContent).toContain('0.00 积分')
     expect(node.textContent).toContain('可用积分：0.00')
+    const status = () => node.querySelector('.ai4s-wallet [role="status"]')?.textContent
+    expect(status()).toBe('积分已用完')
+    state.view!.credits = 9.99
+    await draw('')
+    expect(status()).toBe('余额较低')
+    expect(node.querySelector('.ai4s-wallet a[href*="/pricing?"]')?.textContent).toBe('购买积分')
+    expect(node.querySelector('.ai4s-wallet a[href*="apiTab=redeem"]')?.textContent).toBe('兑换积分')
+    state.view!.credits = 10
+    await draw('')
+    expect(status()).toBeUndefined()
+    expect(node.querySelectorAll('.ai4s-wallet a')).toHaveLength(1)
+    delete state.view!.credits
+    await draw('')
+    expect(status()).toBeUndefined()
+    expect(credits).toHaveBeenCalledOnce()
     state.view!.credits = 75634.76760202
     await draw('积分不足')
     expect(node.querySelector('.ai4s-wallet')?.textContent).toContain('75,634.77 积分')

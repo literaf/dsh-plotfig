@@ -1,5 +1,6 @@
 import { assistantBusy, type AssistantContext, type AssistantSubmission } from '../shared/assistant.js'
 import type { AccountController, AccountUI } from '../account/client.js'
+import { refreshWallet } from '../account/wallet-links.js'
 import { isAI4ScholarKey, KEY_REF, ROUTE } from '../shared/types.js'
 import type { Canvas, CanvasEntry, CanvasItem, Composition, LayerQuote, PendingGeneration, PluginUpdate, Status } from '../shared/types.js'
 import type { CredentialsPort } from './credentials-port.js'
@@ -187,6 +188,10 @@ export class CanvasModel extends Emitter<CanvasState> {
     if (pending !== undefined) this.syncPending()
     const canvasChanged = updateCanvas && (!current || canvas.revision > current.revision)
     if (canvasChanged) {
+      if (current) {
+        const previous = new Set(current.items.map(item => item.id))
+        if (canvas.items.some(item => !item.imported && !previous.has(item.id))) refreshWallet('plotfig')
+      }
       for (const composition of canvas.compositions ?? []) {
         const editor = this.editors.get(composition.id), state = editor?.getSnapshot()
         if (editor && state && !state.dirty && !state.saving && composition.version > state.composition.version) editor.reload(composition)

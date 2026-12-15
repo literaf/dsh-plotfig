@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.7.10 — 2026-12-15
+
+- Show a low-credit reminder below 10 credits, with links to pricing and redemption. Refresh the active balance after new generated images and when returning from these header links. No automatic resubmission of paid work.
+- Tested with simulated balances and local results. No paid tasks or purchases were submitted.
+
 ## 0.7.9 — 2026-12-15
 
 - Show credit balances with two decimal places. Purchase links open the public pricing page and retain the plugin source. Redemption and billing are unchanged.

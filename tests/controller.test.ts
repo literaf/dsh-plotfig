@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Controller, POLL_MS } from '../src/client/controller.js'
+import { walletEvent } from '../src/account/wallet-links.js'
 import type { Fetcher } from '../src/client/controller.js'
 import type { Canvas } from '../src/shared/types.js'
 
@@ -9,6 +10,28 @@ const port = { describe: vi.fn(), set: vi.fn(async () => {}), unset: vi.fn(async
 const catalog = { version: '0', configured: true, keyRef: 'AI4SCHOLAR_API_KEY', model: 'm', defaultSize: '2K', watermark: true, canvases: [] }
 afterEach(() => { vi.useRealTimers() })
 describe('canvas model', () => {
+  it('refreshes credits only for newly generated items, never when reopening or importing', async () => {
+    let current = canvas(1, ['a'])
+    const fetcher = vi.fn(async () => ({ ok: true, value: current })) as unknown as Fetcher
+    const controller = new Controller(() => port, fetcher), model = controller.canvas('s')
+    const onNewImage = vi.fn()
+    window.addEventListener(walletEvent('plotfig'), onNewImage)
+    try {
+      await model.refresh()
+      current = canvas(2, ['a', 'import'])
+      Object.assign(current.items[1]!, { imported: true })
+      await model.refresh()
+      expect(onNewImage).not.toHaveBeenCalled()
+      current = canvas(3, ['a', 'import', 'b', 'c'])
+      await model.refresh()
+      await model.refresh()
+      expect(onNewImage).toHaveBeenCalledOnce()
+    } finally {
+      window.removeEventListener(walletEvent('plotfig'), onNewImage)
+      controller.dispose()
+    }
+  })
+
   it('polls only while held and ignores older revisions', async () => {
     vi.useFakeTimers()
     let revision = 2
