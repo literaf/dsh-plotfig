@@ -20,7 +20,7 @@ import { expandedLayerBox } from '../shared/image-edit.js'
 import type { ImageEditOperation } from '../shared/image-edit.js'
 import { exportPsd } from './psd-export.js'
 import { exportPdf } from './pdf-export.js'
-import { mergeSelectedLayers } from './layer-actions.js'
+import { mergeSelectedLayers, textPosition } from './layer-actions.js'
 import { canExportSvg } from '../shared/diagram-svg.js'
 import { exportSvg } from './diagram-export.js'
 
@@ -128,8 +128,9 @@ export function LayerEditor({ model, initial, onClose, onOpenCopy, conversation,
   const add = (kind: Exclude<LayerKind, 'image'>) => {
     if (layers.length >= MAX_LAYERS) { flash(`最多 ${MAX_LAYERS} 个图层`); return }
     const width = Math.max(120, c.width * 0.3), height = kind === 'text' ? Math.max(80, c.height * 0.12) : Math.max(100, c.height * 0.2)
+    const origin = kind === 'text' ? textPosition(c, width, height) : { x: (c.width - width) / 2, y: (c.height - height) / 2 }
     const layer: CanvasLayer = { id: crypto.randomUUID(), kind, name: kind === 'text' ? '文字' : kind === 'rect' ? '矩形' : kind === 'diamond' ? '判断节点' : kind === 'arrow' ? '箭头' : '圆形',
-      x: (c.width - width) / 2, y: (c.height - height) / 2, width, height, rotation: 0, opacity: 1, hidden: false, locked: false,
+      ...origin, width, height, rotation: 0, opacity: 1, hidden: false, locked: false,
       ...(kind === 'text' ? { text: '双击编辑文字', fontSize: Math.max(24, c.width / 28), fontFamily: DEFAULT_FONT, bold: false, italic: false, align: 'left' as const, fill: '#20242c' }
         : { fill: '#dbeafe', stroke: '#3b6cf6', strokeWidth: Math.max(2, c.width / 800), ...(kind === 'arrow' ? { points: [0, 0.5, 1, 0.5] } : { cornerRadius: 12, text: '', fontSize: 26, fontFamily: DEFAULT_FONT, bold: false, italic: false, align: 'center' as const, textColor: '#253748' }) }) }
     changeLayers(ls => [...ls, layer]); setSelected([layer.id]); setPanel(true); setHand(false); area.current?.focus()
@@ -370,12 +371,12 @@ export function LayerEditor({ model, initial, onClose, onOpenCopy, conversation,
               }} onChange={(ocr, group) => { patch(one.id, { ocr, text: ocrPlainText(ocr) }, group); setCompare(false) }}/> : one.kind === 'text' ? <>
                 <label>文字<textarea aria-label="文字内容" value={one.text} maxLength={10000} rows={3} onChange={e => patch(one.id, { text: e.target.value }, 'text')}/></label>
                 <label>字体<select aria-label="字体" value={one.fontFamily} onChange={e => patch(one.id, { fontFamily: e.target.value })}><option value={DEFAULT_FONT}>无衬线</option><option value="Georgia, Songti SC, SimSun, serif">衬线</option><option value="Menlo, Consolas, monospace">等宽</option></select></label>
-                <div className="sd-layer-grid"><label>字号<input type="number" aria-label="字号" min={1} max={2000} value={one.fontSize} onChange={e => { const v = Number(e.target.value); if (v > 0 && v <= 2000) patch(one.id, { fontSize: v }, 'fontSize') }}/></label><label>颜色<input aria-label="文字颜色" type="color" value={one.fill} onChange={e => patch(one.id, { fill: e.target.value }, 'fill')}/></label></div>
+                <div className="sd-layer-grid"><label>字号<input type="number" aria-label="字号" min={1} max={2000} step="any" value={one.fontSize === undefined ? undefined : Number(one.fontSize.toFixed(2))} onChange={e => { const v = Number(e.target.value); if (v > 0 && v <= 2000) patch(one.id, { fontSize: v }, 'fontSize') }}/></label><label>颜色<input aria-label="文字颜色" type="color" value={one.fill} onChange={e => patch(one.id, { fill: e.target.value }, 'fill')}/></label></div>
                 <div className="sd-editor-style"><button aria-pressed={one.bold} onClick={() => patch(one.id, { bold: !one.bold })}>粗体</button><button aria-pressed={one.italic} onClick={() => patch(one.id, { italic: !one.italic })}>斜体</button><select aria-label="文字对齐" value={one.align} onChange={e => patch(one.id, { align: e.target.value as NonNullable<CanvasLayer['align']> })}><option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option></select></div>
               </> : one.kind !== 'image' ? <>
                 {isNode(one) ? <>
                   <label>节点文字<textarea aria-label="文字内容" rows={3} maxLength={10000} value={one.text ?? ''} onChange={e => patch(one.id, { text: e.target.value, fontSize: one.fontSize ?? 26, fontFamily: one.fontFamily ?? DEFAULT_FONT, bold: one.bold ?? false, italic: one.italic ?? false, align: one.align ?? 'center', textColor: one.textColor ?? '#253748' }, 'text')}/></label>
-                  <div className="sd-layer-grid"><label>字号<input type="number" aria-label="字号" min={1} max={2000} value={one.fontSize ?? 26} onChange={e => { const n = Number(e.target.value); if (n > 0 && n <= 2000) patch(one.id, { fontSize: n }, 'fontSize') }}/></label><label>文字颜色<input type="color" aria-label="文字颜色" value={one.textColor ?? '#253748'} onChange={e => patch(one.id, { textColor: e.target.value })}/></label></div>
+                  <div className="sd-layer-grid"><label>字号<input type="number" aria-label="字号" min={1} max={2000} step="any" value={Number((one.fontSize ?? 26).toFixed(2))} onChange={e => { const n = Number(e.target.value); if (n > 0 && n <= 2000) patch(one.id, { fontSize: n }, 'fontSize') }}/></label><label>文字颜色<input type="color" aria-label="文字颜色" value={one.textColor ?? '#253748'} onChange={e => patch(one.id, { textColor: e.target.value })}/></label></div>
                 </> : null}
                 {isConnected(one) ? <p>连线跟随节点移动。<button type="button" className="sd-button" onClick={() => changeLayers(ls => ls.map(l => { if (l.id !== one.id) return l; const { startBinding: _a, endBinding: _b, ...rest } = l; return rest }))}>解除连接</button></p> : null}
                 <div className="sd-layer-grid"><label>填充<input type="color" aria-label="填充颜色" value={one.fill === 'transparent' ? '#ffffff' : one.fill} onChange={e => patch(one.id, { fill: e.target.value }, 'fill')}/></label><label>描边<input type="color" aria-label="描边颜色" value={one.stroke === 'transparent' ? '#ffffff' : one.stroke} onChange={e => patch(one.id, { stroke: e.target.value }, 'stroke')}/></label></div>

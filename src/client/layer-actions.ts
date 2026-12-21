@@ -1,8 +1,26 @@
-import type { CanvasLayer } from '../shared/types.js'
-import { layersBounds } from '../shared/layers.js'
+import type { CanvasLayer, Composition } from '../shared/types.js'
+import { layerBounds, layersBounds } from '../shared/layers.js'
 import type { CanvasModel } from './controller.js'
 import type { EditorModel } from './editor-model.js'
 import { renderLayers } from './layer-render.js'
+
+/** Keep the usual center when it is clear, otherwise try the nearest gap along either axis. */
+export function textPosition(board: Pick<Composition, 'width' | 'height' | 'layers'>, width: number, height: number) {
+  const center = { x: (board.width - width) / 2, y: (board.height - height) / 2 }
+  const boxes = board.layers.filter(l => !l.hidden && l.opacity > 0).map(layerBounds)
+    .filter(b => !(b.x <= 0 && b.y <= 0 && b.x + b.width >= board.width && b.y + b.height >= board.height))
+  const gap = 8
+  const clear = ({ x, y }: typeof center) => x >= 0 && y >= 0 && x + width <= board.width && y + height <= board.height
+    && boxes.every(b => x + width + gap <= b.x || b.x + b.width + gap <= x
+      || y + height + gap <= b.y || b.y + b.height + gap <= y)
+  if (clear(center)) return center
+  const distance = ({ x, y }: typeof center) => Math.abs(x - center.x) + Math.abs(y - center.y)
+  const candidates = boxes.flatMap(b => [
+    { x: center.x, y: b.y - height - gap }, { x: center.x, y: b.y + b.height + gap },
+    { x: b.x - width - gap, y: center.y }, { x: b.x + b.width + gap, y: center.y },
+  ])
+  return candidates.sort((a, b) => distance(a) - distance(b)).find(clear) ?? center
+}
 
 export function selectionBounds(layers: CanvasLayer[]) {
   const bounds = layersBounds(layers)

@@ -1,3 +1,4 @@
+import { ASSISTANT_OVERLAY_WIDTH } from './assistant-motion-styles.js'
 import { AccountWallet, CreditHelp } from '../account/Wallet.js'
 import { AccountPanel } from '../account/Panel.js'
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
@@ -104,6 +105,24 @@ export function Workspace({ controller, openConversation, conversation, openPlug
   const [assistantOpen, setAssistantOpen] = useState(true)
   const assistantPanel = useRef<HTMLElement>(null), assistantToggle = useRef<HTMLButtonElement>(null)
   const assistantPanelId = useId()
+  const workspaceBody = useRef<HTMLDivElement>(null)
+  const compactWorkspace = () => {
+    const width = workspaceBody.current?.getBoundingClientRect().width
+    return !!width && width <= ASSISTANT_OVERLAY_WIDTH
+  }
+  useLayoutEffect(() => {
+    const body = workspaceBody.current
+    if (!body || typeof ResizeObserver === 'undefined') return
+    let compact = compactWorkspace()
+    const observer = new ResizeObserver(() => {
+      const next = compactWorkspace()
+      // Only close on the transition. The user can still explicitly open the dock.
+      if (next && !compact) setAssistantOpen(false)
+      compact = next
+    })
+    observer.observe(body)
+    return () => observer.disconnect()
+  }, [])
   const [homeSession, setHomeSession] = useState(() => BOARD_PREFIX + crypto.randomUUID())
   const [library, setLibrary] = useState(false)
   const [launch, setLaunch] = useState<ResearchToolId>()
@@ -132,7 +151,7 @@ export function Workspace({ controller, openConversation, conversation, openPlug
   const current = canvases.find(x => x.sessionId === open)
   const openNew = (id: string, tool?: ResearchToolId, compositionId?: string) => {
     controller.assistant(id).setOptions(controller.assistant(homeSession).getSnapshot().options)
-    setTemplateComposition(compositionId); setLaunch(tool); setSettings(false); setAssistantOpen(true); setOpen(id)
+    setTemplateComposition(compositionId); setLaunch(tool); setSettings(false); setAssistantOpen(!compactWorkspace()); setOpen(id)
   }
   const start = (tool: ResearchToolId) => openNew(BOARD_PREFIX + crypto.randomUUID(), tool)
   const create = () => start('generate')
@@ -143,7 +162,7 @@ export function Workspace({ controller, openConversation, conversation, openPlug
     } else start(tool)
   }
   const openCanvas = (id: string) => {
-    setTemplateComposition(undefined); setLaunch(undefined); setAssistantOpen(true)
+    setTemplateComposition(undefined); setLaunch(undefined); setAssistantOpen(!compactWorkspace())
     try { if (isBoard(id) || !openConversation(id)) setOpen(id) }
     catch (error) { controller.notify(error instanceof Error ? error.message : '无法打开原对话') }
   }
@@ -154,7 +173,13 @@ export function Workspace({ controller, openConversation, conversation, openPlug
     void controller.attach()
   }
   return <main className="sd sd-workspace">
-    <div className="sd-workspace-body">
+    <div className="sd-workspace-body" ref={workspaceBody} onKeyDown={event => {
+      if (event.key !== 'Escape' || !assistantOpen || !assistantPanel.current || !compactWorkspace()) return
+      if (event.defaultPrevented || event.nativeEvent.isComposing || event.currentTarget.querySelector('[role="dialog"],[role="menu"]')) return
+      event.preventDefault()
+      setAssistantOpen(false)
+      assistantToggle.current?.focus({ preventScroll: true })
+    }}>
       <div className="sd-workspace-content">
         <header className="sd-head">
           <div className="sd-title">
@@ -176,7 +201,10 @@ export function Workspace({ controller, openConversation, conversation, openPlug
         {settings ? <div className="sd-scroll"><Settings controller={controller}/></div>
       : open ? <CanvasView key={open} model={controller.canvas(open)} defaultSize={c?.defaultSize} conversation={isBoard(open) ? undefined : conversation(open)} initialTool={launch} initialCompositionId={templateComposition} assistant={isBoard(open) ? controller.assistant(open) : undefined} onAssistantRequested={() => setAssistantOpen(true)}/>
       : <div className="sd-scroll" key={library ? 'all' : 'home'} ref={galleryScroll} onScroll={e => { scrollPositions.current[library ? 'all' : 'recent'] = e.currentTarget.scrollTop }}>
-        {c && !c.configured ? <div className="sd-alert" role="status">已保存的画布可继续编辑和导出。生成或分图层前，请在设置中配置 AI4Scholar API Key。</div> : null}
+        {c && !c.configured ? <div className="sd-alert sd-account-hint" role="status">
+          <span>{canvases.length ? '已保存的画布可继续编辑和导出。' : '可用模板或上传图片，在本地编辑和导出。'}生成或拆分图层需登录或配置 API Key。</span>
+          <button className="sd-button" type="button" onClick={() => setSettings(true)}>账号设置</button>
+        </div> : null}
         {state.error ? <div className="sd-alert" role="alert">{state.error} <CreditHelp source="plotfig" error={state.error}/></div> : null}
         {state.message ? <div className="sd-alert" role="status">{state.message}</div> : null}
         {!library ? <section className="sd-research-home">

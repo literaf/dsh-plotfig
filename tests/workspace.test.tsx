@@ -103,6 +103,29 @@ describe('API Key settings when account or plugin routes are unavailable', () =>
 })
 
 describe('saved canvas access without model credentials', () => {
+  it('opens a saved board without obscuring the controls at compact widths', async () => {
+    const catalog = { configured: false, canvases: [{ sessionId: 'board-local', title: '草稿', count: 1 }] }
+    const controller = new Controller(() => { throw new Error('No credentials') },
+      vi.fn(async () => ({ ok: true, value: catalog })) as unknown as Fetcher)
+    const node = document.createElement('div')
+    const root = createRoot(node)
+    try {
+      await act(async () => {
+        await controller.attach()
+        root.render(<Workspace controller={controller} openConversation={() => false} conversation={vi.fn()}/>)
+      })
+      const body = node.querySelector<HTMLElement>('.sd-workspace-body')!
+      body.getBoundingClientRect = () => ({ width: 750 } as DOMRect)
+      await act(async () => node.querySelector<HTMLButtonElement>('.sd-card')!.click())
+      const toggle = node.querySelector<HTMLButtonElement>('.sd-assistant-launch')!
+      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+      await act(async () => toggle.click())
+      expect(toggle.getAttribute('aria-expanded')).toBe('true')
+      await act(async () => { toggle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    } finally { await act(async () => root.unmount()); controller.dispose() }
+  })
+
   it('keeps saved canvases accessible after removing the key, including settings roundtrips', async () => {
     const catalog = { version: '0.1.0', configured: false, keyRef: 'AI4SCHOLAR_API_KEY', model: 'seedream', defaultSize: '2K', watermark: false, canvases: [{ sessionId: 'board-local', title: '已有分层画布', count: 2, updatedAt: new Date().toISOString() }] }
     const fetcher = vi.fn(async () => ({ ok: true, value: catalog })) as unknown as Fetcher

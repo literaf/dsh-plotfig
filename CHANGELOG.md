@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.7.12 — 2026-12-21
+
+- Place new text in a nearby gap when the board center is occupied, without moving existing layers.
+- Keep the assistant out of the way when opening canvases or templates in a narrow workspace. Keep the template action in view, link to sign-in from Home, and round the displayed font size.
+- Verified template creation, local image import, editing, undo, redo and saving a PNG back to the canvas in Harness Desktop 0.3.0-rc.4. No paid generation or layer splitting was performed.
+
 ## 0.7.11 — 2026-12-15
 
 - Show purchase and redemption links for insufficient credits reported after an assistant turn was accepted. Restore the previous prompt and available references on request, without sending or replacing newer drafts.

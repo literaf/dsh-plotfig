@@ -1,3 +1,5 @@
+export const ASSISTANT_OVERLAY_WIDTH = 760
+
 /** Collapse the slot, not its contents: text and composer keep their width. */
 export const assistantMotionStyles = `
 .sd-workspace-body{position:relative;container:sdworkspace / inline-size;--sd-assistant-width:clamp(320px,30cqw,400px);--sd-dock-duration:320ms;--sd-dock-ease:cubic-bezier(.22,.8,.25,1)}
@@ -9,7 +11,7 @@ export const assistantMotionStyles = `
 @starting-style{
   .sd-workspace-assistant[data-open=true]>.sd-assistant{opacity:0;transform:translateX(24px)}
 }
-@container sdworkspace (max-width:760px){
+@container sdworkspace (max-width:${ASSISTANT_OVERLAY_WIDTH}px){
   .sd-workspace-assistant{position:absolute;z-index:34;right:8px;top:8px;bottom:8px;width:min(340px,calc(100% - 16px));border-radius:18px;box-shadow:var(--sd-shadow-lg);opacity:1;transform:translateX(0);transition:transform var(--sd-dock-duration) var(--sd-dock-ease),opacity 180ms ease,visibility 0s}
   .sd-workspace-assistant>.sd-assistant{width:100%;border:0;background:var(--sd-bg);transition:none;transform:none}
   .sd-workspace-assistant[data-open=false]{opacity:0;transform:translateX(calc(100% + 8px));transition:transform var(--sd-dock-duration) var(--sd-dock-ease),opacity 180ms ease,visibility 0s var(--sd-dock-duration)}
