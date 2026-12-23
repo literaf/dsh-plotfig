@@ -141,6 +141,64 @@ describe('AI4Scholar drawing contract', () => {
     expect(posts).toBe(1)
   })
 
+  it.each(['connection', 'response body', 'gateway'])('retrieves a Seedream image after losing the %s without another POST', async failure => {
+    let taskId = '', posts = 0, reads = 0
+    const bytes = png(60, 30)
+    const api = client(async (url, init) => {
+      const target = new URL(String(url))
+      const headers = new Headers(init?.headers)
+      if (target.hostname === 'storage.test') {
+        expect(headers.has('Authorization')).toBe(false)
+        expect(headers.has('X-Ai4S-Idempotency-Key')).toBe(false)
+        return new Response(bytes)
+      }
+      expect(target.origin).toBe('https://ai4scholar.net')
+      expect(headers.get('Authorization')).toBe('Bearer sk-user-fixture')
+      if (target.pathname.endsWith('/layers')) return json({ ...drawingQuote(2), generationRecovery: true })
+      expect(target.pathname).toBe('/api/proxy/nano/generate')
+      if (init?.method === 'POST') {
+        posts++
+        const id = headers.get('X-Ai4S-Idempotency-Key')
+        expect(id).toMatch(/^plotfig:[0-9a-f-]{36}$/)
+        taskId = id!.slice(8)
+        if (failure === 'connection') throw new TypeError('connection closed')
+        if (failure === 'gateway') return new Response('<html>timeout</html>', { status: 504 })
+        return new Response(new ReadableStream({ start(controller) { controller.error(new TypeError('terminated')) } }))
+      }
+      expect(init?.method).toBe('GET')
+      expect(target.searchParams.get('taskId')).toBe(taskId)
+      expect(init?.body).toBeUndefined()
+      expect(headers.has('X-Ai4S-Idempotency-Key')).toBe(false)
+      if (++reads === 1 && failure === 'connection') return json({ taskId, status: 'processing' })
+      return json({ taskId, status: 'completed', creditCost: 6, imageUrl: 'https://storage.test/result.png' })
+    })
+    const result = await api.generate({ prompt: 'edit', images: ['data:image/png;base64,abc'], size: '2K', watermark: false }, new AbortController().signal)
+    expect(Buffer.from(result.images[0]!.bytes)).toEqual(Buffer.from(bytes))
+    expect(result.creditCost).toBe(6)
+    expect([posts, reads]).toEqual([1, failure === 'connection' ? 2 : 1])
+  })
+
+  it.each(['refunded', 'failed', 'unknown', 'mismatch', 'safety', 'insufficient'])('does not generate again on %s', async status => {
+    let posts = 0, gets = 0
+    const api = client(async (url, init) => {
+      const target = new URL(String(url))
+      if (target.pathname.endsWith('/layers')) return json({ ...drawingQuote(2), generationRecovery: true })
+      if (init?.method === 'POST') {
+        posts++
+        if (status === 'safety') return json({ error: 'IMAGE_SAFETY_REJECTED' }, 422)
+        if (status === 'insufficient') return json({ error: 'INSUFFICIENT_CREDITS' }, 402)
+        throw new TypeError('socket closed')
+      }
+      gets++
+      const taskId = target.searchParams.get('taskId')
+      return json(status === 'mismatch' ? { taskId: 'other', status: 'completed', imageUrl: 'https://other.test/result' } : { taskId, status })
+    })
+    const error = await api.generate({ prompt: 'test', images: [], size: '2K', watermark: false }, new AbortController().signal).catch(e => e)
+    expect(error).toBeInstanceOf(AI4ScholarError)
+    expect(error.message.includes('已退回')).toBe(status === 'refunded')
+    expect([posts, gets]).toEqual([1, ['safety', 'insufficient'].includes(status) ? 0 : 1])
+  })
+
   it('verifies the gateway, reads credits for free and preserves the generated alpha channel', async () => {
     const bytes = png(64, 32), posts: unknown[] = []
     const api = client(async (url, init) => {

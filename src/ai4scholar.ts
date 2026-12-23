@@ -1,4 +1,5 @@
 import { isAccountAccessToken } from './account/types.js'
+import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { imageSize } from 'image-size'
 import { imageInfo, MAX_BYTES } from './image-data.js'
@@ -15,6 +16,7 @@ const origin = 'https://ai4scholar.net'
 // response, while the persisted task remains recoverable by polling.
 const LAYER_SUBMIT_TIMEOUT_MS = 90000
 const layersPath = '/api/proxy/nano/layers'
+const generatePath = '/api/proxy/nano/generate'
 interface ClientOptions {
   apiKey(minValidityMs?: number): Promise<string | undefined>
   timeoutMs: number
@@ -97,7 +99,7 @@ export class AI4ScholarClient {
   constructor(private readonly options: ClientOptions) {}
   private get fetch() { return this.options.fetch ?? fetch }
 
-  private async request(path: string, signal: AbortSignal, body?: unknown, requestBudgetMs = 0) {
+  private async request(path: string, signal: AbortSignal, body?: unknown, requestBudgetMs = 0, taskId?: string) {
     const key = await this.options.apiKey(requestBudgetMs + 60_000)
     if (!key) throw new AI4ScholarError('请在 PlotFig 设置中登录 Ai4Scholar，或配置 API Key。', 401, 'MISSING_API_KEY')
     if (!isAI4ScholarKey(key) && !isAccountAccessToken(key)) throw new AI4ScholarError('请使用以 sk-user- 开头的 AI4Scholar API Key。', 401, 'INVALID_KEY')
@@ -106,7 +108,11 @@ export class AI4ScholarClient {
     try {
       response = await this.fetch(origin + path, {
         method: body === undefined ? 'GET' : 'POST', redirect: 'error', signal,
-        headers: { Authorization: `Bearer ${key}`, 'User-Agent': this.options.userAgent, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+        headers: {
+          Authorization: `Bearer ${key}`, 'User-Agent': this.options.userAgent,
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(taskId && { 'X-Ai4S-Idempotency-Key': `plotfig:${taskId}` }),
+        },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })
     } catch (error) {
@@ -126,7 +132,7 @@ export class AI4ScholarClient {
     return data
   }
 
-  async quote(maxImages: number, signal = AbortSignal.timeout(15000)): Promise<LayerQuote & { generationConfigured: boolean }> {
+  async quote(maxImages: number, signal = AbortSignal.timeout(15000)): Promise<LayerQuote & { generationConfigured: boolean; generationRecovery?: true }> {
     const data = await this.request(`${layersPath}?maxImages=${maxImages}`, signal)
     if (data.version !== 1 || data.model !== MODEL || data.maxImages !== maxImages ||
        typeof data.enabled !== 'boolean' || typeof data.supportedMaxImages !== 'number' ||
@@ -134,7 +140,8 @@ export class AI4ScholarClient {
       throw new Error('AI4Scholar 尚未提供 PlotFig 所需的绘图接口。')
     const pricing = layerPricing(data.pricing)
     return { enabled: data.enabled, maxImages, supportedMaxImages: data.supportedMaxImages,
-      ...(pricing && { pricing }), creditCost: typeof data.creditCost === 'number' ? data.creditCost : null, generationConfigured: data.generationConfigured === true }
+      ...(pricing && { pricing }), creditCost: typeof data.creditCost === 'number' ? data.creditCost : null, generationConfigured: data.generationConfigured === true,
+      ...(data.generationRecovery === true && { generationRecovery: true as const }) }
   }
 
   async check(signal: AbortSignal) {
@@ -187,20 +194,63 @@ export class AI4ScholarClient {
   async generate(input: ImageRequest, signal: AbortSignal): Promise<ImageResult> {
     if ('decomposition' in input) throw new Error('分层请通过分层任务提交。')
     const model = input.model ?? MODEL
+    let taskId: string | undefined
     if (model === MODEL) {
       // Older gateways ignored Seedream's native options. Check its capability before submission.
       const capability = await this.quote(2, AbortSignal.any([signal, AbortSignal.timeout(15000)]))
       if (!capability.generationConfigured) throw new Error('AI4Scholar 的 Seedream 渠道尚未配置。')
+      if (capability.generationRecovery) taskId = randomUUID()
     }
     signal.throwIfAborted()
     // The Gemini edit action reads one reference. Its generate action includes every supplied image.
     const multiReferenceGemini = DRAWING_MODELS[model].family === 'gemini' && input.images.length > 1
-    const data = await this.request('/api/proxy/nano/generate', AbortSignal.timeout(this.options.timeoutMs), {
-      model, action: input.images.length && !multiReferenceGemini ? 'edit' : 'generate', prompt: input.prompt, images: input.images,
-      ...(model === MODEL ? { size: input.size, watermark: input.watermark, background: input.background }
-        : { imageSize: input.size, aspectRatio: input.aspectRatio ?? 'auto' }),
-    }, this.options.timeoutMs)
+    const started = Date.now()
+    let data: Record<string, unknown>
+    try {
+      data = await this.request(generatePath, AbortSignal.timeout(this.options.timeoutMs), {
+        model, action: input.images.length && !multiReferenceGemini ? 'edit' : 'generate', prompt: input.prompt, images: input.images,
+        ...(model === MODEL ? { size: input.size, watermark: input.watermark, background: input.background }
+          : { imageSize: input.size, aspectRatio: input.aspectRatio ?? 'auto' }),
+      }, this.options.timeoutMs, taskId)
+    } catch (error) {
+      if (!taskId || !(error instanceof AI4ScholarError) ||
+          !(error.code === 'IDEMPOTENCY_REPLAY' ||
+            (error.status >= 500 && (!error.code || ['API_NETWORK_ERROR', 'API_TIMEOUT', 'INVALID_RESPONSE'].includes(error.code))))) throw error
+      // The POST may already have been charged. Read only the original task,
+      // even if the caller stopped waiting after the upload.
+      data = await this.recoverGeneration(taskId, started)
+    }
     return { images: [await this.download(data.imageUrl, MAX_RESULT_BYTES)], ...(typeof data.creditCost === 'number' ? { creditCost: data.creditCost } : {}) }
+  }
+
+  private async recoverGeneration(taskId: string, started: number) {
+    // Keep the original timeout budget, plus a short final read if POST itself timed out.
+    const deadline = Math.max(started + Math.min(this.options.timeoutMs, 360_000), Date.now() + 15_000)
+    let missing = 0
+    while (Date.now() < deadline) {
+      const remaining = Math.max(1, deadline - Date.now())
+      let data: Record<string, unknown> | undefined
+      try {
+        data = await this.request(`${generatePath}?taskId=${taskId}`, AbortSignal.timeout(Math.min(15_000, remaining)))
+      } catch (error) {
+        if (!(error instanceof AI4ScholarError)) break
+        if (error.status === 404) {
+          // The original upload may still be validating when the first GET arrives.
+          if (++missing >= 5) break
+        } else if (error.status !== 429 && error.status < 500) break
+      }
+      if (data) {
+        if (data.taskId !== taskId) break
+        if (data.status === 'completed' && typeof data.imageUrl === 'string') return data
+        if (data.status === 'refunded' || data.status === 'failed') {
+          const message = data.status === 'refunded' ? '生成失败，积分已退回。' : '生成请求未成功，请检查积分或密钥额度。'
+          throw new AI4ScholarError(message, 422, 'GENERATION_FAILED')
+        }
+        if (data.status !== 'processing') break
+      }
+      await delay(Math.max(0, Math.min(3000, deadline - Date.now())))
+    }
+    throw new AI4ScholarError(`图片结果尚未确认，未重复提交。请勿重复生成，请联系支持核查任务 ${taskId}。`, 504, 'GENERATION_UNCONFIRMED')
   }
 
   async submitLayers(id: string, input: { image: string; prompt: string; size: string; watermark: boolean; maxImages: number; quotedCredits: number }) {

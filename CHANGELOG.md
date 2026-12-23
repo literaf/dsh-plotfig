@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.7.13 — 2026-12-23
+
+- Recover Seedream generation and edit results after a lost response when the Ai4Scholar gateway supports lookup. PlotFig reads the original task with the submitting account, without sending another paid request. An unresolved task displays its ID for support.
+- Tested recovery by disconnecting a local production build from the compiled plugin. The gateway used simulated billing and replayed a real two-reference image captured in a separate provider test.
+
 ## 0.7.12 — 2026-12-21
 
 - Place new text in a nearby gap when the board center is occupied, without moving existing layers.
