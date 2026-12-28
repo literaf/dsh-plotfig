@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.7.14 — 2026-12-28
+
+- Keep the shared account panel in a recovery state while Harness Desktop restarts, retrying the Host before showing a false signed-out state.
+
 ## 0.7.13 — 2026-12-23
 
 - Recover Seedream generation and edit results after a lost response when the Ai4Scholar gateway supports lookup. PlotFig reads the original task with the submitting account, without sending another paid request. An unresolved task displays its ID for support.
